@@ -114,22 +114,21 @@ export async function seed(): Promise<void> {
     const [zoneCount] = await db.select({ value: count() }).from(serviceZones);
     if (Number(zoneCount?.value ?? 0) === 0) {
       await db.insert(serviceZones).values({
-        name: 'Pontianak Kota',
-        city: 'Pontianak',
+        name: 'Sintang Kota',
+        city: 'Sintang',
         fee: 0,
         freeDelivery: true,
         etaNote: 'Pengantaran hari yang sama untuk area kota.',
-        centerLat: -0.0263,
-        centerLng: 109.3425,
-        radiusKm: 20,
+        centerLat: 0.081080,
+        centerLng: 111.483650,
+        radiusKm: 10,
         districts: [
-          'Pontianak Kota',
-          'Pontianak Selatan',
-          'Pontianak Barat',
-          'Pontianak Utara',
-          'Pontianak Timur',
-          'Sungai Raya',
-          'Kubu Raya',
+          'Sintang Kota',
+          'Sintang Kecamatan',
+          'Binjai Hulu',
+          'Sungai Tebelian',
+          'Kelam Permai'
+
         ],
       });
     }

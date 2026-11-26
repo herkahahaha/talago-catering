@@ -40,14 +40,19 @@ export async function setupTestDatabase(connectionString?: string): Promise<Test
   });
 
   await db.insert(serviceZones).values({
-    name: 'Pontianak Test',
-    city: 'Pontianak',
+    name: 'Sintang Test',
+    city: 'Sintang',
     fee: 0,
     freeDelivery: true,
-    centerLat: -0.0263,
-    centerLng: 109.3425,
-    radiusKm: 20,
-    districts: ['Pontianak Kota', 'Pontianak Selatan'],
+    centerLat: 0.081080,
+    centerLng: 111.483650,
+    radiusKm: 10,
+    districts: [
+    'Sintang Kota',
+    'Sintang Kecamatan',
+    'Binjai Hulu',
+    'Sungai Tebelian',
+    'Kelam Permai'],
   });
 
   for (const item of TEST_MENU) {
