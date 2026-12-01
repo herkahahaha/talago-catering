@@ -1606,4 +1606,50 @@
       height: 64px;
     }
   }
+
+  /* PWA mobile (ADR 0006): navigasi bawah dan kartu keranjang fixed di bawah 840px. */
+  @media (min-width: 840px) {
+    .mobile-nav {
+      display: none;
+    }
+  }
+
+  @media (max-width: 839px) {
+    .site-footer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0.875rem;
+      z-index: 60;
+      margin: 0 auto;
+      width: 20rem;
+      backdrop-filter: blur(16px);
+      background: rgb(251 247 238 / 0.8);
+      border-top: 0;
+      border-radius: 48px;
+      padding: 0.6rem 0;
+      color: var(--ink);
+      font-size: 0.75rem;
+    }
+
+    .site-footer .footer-grid,
+    .site-footer .footer-meta {
+      display: none;
+    }
+
+    .cart-bar {
+      position: fixed;
+      left: 1rem;
+      right: 1rem;
+      bottom: 7.5rem;
+      z-index: 40;
+      margin: 0;
+      max-height: 45vh;
+      overflow-y: auto;
+    }
+
+    main {
+      padding-bottom: 9rem;
+    }
+  }
 }

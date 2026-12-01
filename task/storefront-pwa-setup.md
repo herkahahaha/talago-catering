@@ -22,11 +22,11 @@ Status: `[ ]` belum · `[~]` dikerjakan · `[x]` selesai
 - [ ] **3. Uji install di perangkat**
   - Android Chrome: install prompt / Tambah ke layar utama
   - iOS Safari: Bagikan → Tambah ke Layar Utama; cek nama, ikon, mode standalone
-- [ ] **4. Bar navigasi bawah mobile** (`< 840px`)
+- [x] **4. Bar navigasi bawah mobile** (diimplementasi, perlu cek di perangkat) (`< 840px`)
   - Empat tab: Beranda, Menu, Cek Order, Pre Order
   - Tab aktif sesuai halaman; konten diberi padding bawah agar tidak tertutup
   - Ikon Material Symbols, efek kaca buram
-- [ ] **5. Kartu keranjang fixed mobile** (`< 840px`)
+- [x] **5. Kartu keranjang fixed mobile** (diimplementasi, belum terlihat karena API belum jalan) (`< 840px`)
   - `position: fixed` di bagian bawah viewport, di atas bar navigasi (tidak ikut scroll)
   - Isi: item, porsi, total, tanggal, tombol "Lanjut checkout"
   - Kontrak API, nama field form, dan handler island tidak berubah
