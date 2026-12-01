@@ -26,8 +26,8 @@ Status: `[ ]` belum · `[~]` dikerjakan · `[x]` selesai
   - Empat tab: Beranda, Menu, Cek Order, Pre Order
   - Tab aktif sesuai halaman; konten diberi padding bawah agar tidak tertutup
   - Ikon Material Symbols, efek kaca buram
-- [ ] **5. Kartu keranjang sticky mobile** (`< 840px`)
-  - Menempel di atas bar navigasi
+- [ ] **5. Kartu keranjang fixed mobile** (`< 840px`)
+  - `position: fixed` di bagian bawah viewport, di atas bar navigasi (tidak ikut scroll)
   - Isi: item, porsi, total, tanggal, tombol "Lanjut checkout"
   - Kontrak API, nama field form, dan handler island tidak berubah
 - [ ] **6. Selaraskan warna primer** _(ditunda ke fase berikutnya)_

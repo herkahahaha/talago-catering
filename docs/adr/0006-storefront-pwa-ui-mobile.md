@@ -67,7 +67,7 @@ Catatan terpisah: pemicu di `architecture.md` §9 ("kurir butuh offline → PWA 
 - Batasan iOS Safari: pemasangan ke layar utama dilakukan manual lewat menu Bagikan; notifikasi push hanya tersedia setelah dipasang; background sync tidak tersedia. Fitur-fitur ini **tidak** termasuk dalam ruang lingkup keputusan ini.
 - Navigasi bawah menambah ruang di bagian bawah layar. Setiap halaman compact harus memberi padding bawah agar konten tidak tertutup bar.
 - **Hal terbuka yang perlu diputuskan sebelum merge:**
-  - ~~Keranjang mobile~~ — **diputuskan (2026-12-01):** ringkasan keranjang di mobile berupa kartu *sticky* di bagian bawah layar (bukan kartu di akhir daftar, dan bukan Floating Mobile Cart Bar dari Revamp 2026-11). Implementasi dan `design-web.md` mengikuti keputusan ini.
+  - ~~Keranjang mobile~~ — **diputuskan (2026-12-01):** ringkasan keranjang di mobile berupa kartu *fixed* (`position: fixed`) di bagian bawah viewport (bukan kartu di akhir daftar, dan bukan Floating Mobile Cart Bar dari Revamp 2026-11). Implementasi dan `design-web.md` mengikuti keputusan ini.
   - Warna primer: **ditunda untuk fase ini.** Tangkapan layar (merah-cokelat dan oranye) dipertahankan sebagai acuan sementara; token `#8a3b0c` / `#f58a2e` di `design-web.md` belum diubah. Penyelarasan warna dilakukan di fase berikutnya.
   - Data contoh di tangkapan layar (harga Rp 1, 100 porsi, dan alamat serta nomor telepon) dapat terlihat di repo publik. Ganti dengan data contoh sebelum tangkapan layar dipertahankan di `docs/screenshots/`.
 
@@ -81,7 +81,7 @@ Konfigurasi PWA dasar sudah ada di `apps/web`; logo final belum tersedia sehingg
 - `public/pwa-register.js` mendaftarkan service worker; `Layout.astro` memuat manifest, ikon, dan meta Apple.
 - `middleware.ts`: CSP menambah `manifest-src 'self'` dan `worker-src 'self'`.
 
-Belum termasuk: bar navigasi bawah dan kartu keranjang sticky (UI, lihat `design-web.md`).
+Belum termasuk: bar navigasi bawah dan kartu keranjang fixed (UI, lihat `design-web.md`).
 
 ## 6. Verifikasi
 

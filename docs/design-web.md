@@ -206,8 +206,8 @@ berlaku untuk hal yang tidak disebut di sini.
 - **Kartu hidangan (mobile)**: susunan horizontal. Gambar 1:1 di kiri, nama dan deskripsi (dua baris terpotong
   dengan elipsis) di kanan, lalu harga dan pengendali porsi `- n +` di baris bawah. Pengendali porsi memakai
   pil dengan tombol bulat 36px.
-- **Keranjang mobile (sticky summary card)**: ringkasan pesanan berupa kartu yang menempel (`position: sticky`) di
-  bagian bawah layar, di atas bar navigasi bawah. Isi: judul "Keranjang pesanan", baris item dan jumlah porsi,
+- **Keranjang mobile (fixed summary card)**: ringkasan pesanan berupa kartu dengan `position: fixed` yang tetap
+  di bagian bawah viewport (tidak ikut scroll), di atas bar navigasi bawah. Isi: judul "Keranjang pesanan", baris item dan jumlah porsi,
   total, tanggal kirim, dan tombol "Lanjut checkout". Kartu tidak dirender di akhir daftar menu. Ini menggantikan
   "Floating Mobile Cart Bar" dari Revamp 2026-11 untuk viewport compact dan medium (< 840px). Di atas 840px
   keranjang kembali menjadi panel samping.
@@ -256,7 +256,7 @@ The type system blends the traditional hospitality feel of high-contrast display
 The layout is built upon an 8-point base grid (with a 4-point micro-step for compact metadata, pills, and input padding), bound to Material Design 3 window size classes.
 
 ### Window Size Classes & Breakpoints
-- **Compact (< 600px)**: 4-column layout. Single column dish layouts. Sticky bottom cart bar takes precedence. Gutter is `1rem`, page margins are `1rem` to `1.25rem`.
+- **Compact (< 600px)**: 4-column layout. Single column dish layouts. The fixed bottom cart card takes precedence (see Revamp 2026-12). Gutter is `1rem`, page margins are `1rem` to `1.25rem`.
 - **Medium (600px - 840px)**: 8-column layout. 2-column menu grids. Gutter scales to `1.5rem`.
 - **Expanded (840px - 1200px)**: 12-column layout. Dedicated side checkout summary (`1.4fr` vs `0.85fr`). Gutter scales to `2rem`.
 - **Large (> 1200px)**: 12-column layout with max-width constrained to `1120px` centered on canvas. 3 to 4-column menu offerings.
