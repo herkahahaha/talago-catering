@@ -206,10 +206,11 @@ berlaku untuk hal yang tidak disebut di sini.
 - **Kartu hidangan (mobile)**: susunan horizontal. Gambar 1:1 di kiri, nama dan deskripsi (dua baris terpotong
   dengan elipsis) di kanan, lalu harga dan pengendali porsi `- n +` di baris bawah. Pengendali porsi memakai
   pil dengan tombol bulat 36px.
-- **Keranjang mobile**: sampai keputusan final, tangkapan layar menampilkan kartu ringkasan di akhir daftar menu
-  (judul "Keranjang pesanan", baris item, total, tanggal, tombol "Lanjut checkout" berwarna oranye `#e8893f`).
-  Ini **berbeda** dari "Floating Mobile Cart Bar" di bagian Components dan dari aturan Revamp 2026-11.
-  Pilih satu, lalu sinkronkan kedua tempat.
+- **Keranjang mobile (sticky summary card)**: ringkasan pesanan berupa kartu yang menempel (`position: sticky`) di
+  bagian bawah layar, di atas bar navigasi bawah. Isi: judul "Keranjang pesanan", baris item dan jumlah porsi,
+  total, tanggal kirim, dan tombol "Lanjut checkout". Kartu tidak dirender di akhir daftar menu. Ini menggantikan
+  "Floating Mobile Cart Bar" dari Revamp 2026-11 untuk viewport compact dan medium (< 840px). Di atas 840px
+  keranjang kembali menjadi panel samping.
 - **Pre Order dan pesanan (mobile)**: kartu satu kolom, judul seksi bobot 700, label kecil huruf kapital
   berwarna cokelat, jarak antar-kartu 16px. Tombol bantuan berupa tombol garis pil "Hubungi dapur via WhatsApp".
 - **Catatan informasi**: kotak "Yang perlu Anda tahu" memakai latar krem-merah muda (`#fbeee6`) dengan

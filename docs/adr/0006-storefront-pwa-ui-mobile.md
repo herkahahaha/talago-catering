@@ -67,8 +67,8 @@ Catatan terpisah: pemicu di `architecture.md` §9 ("kurir butuh offline → PWA 
 - Batasan iOS Safari: pemasangan ke layar utama dilakukan manual lewat menu Bagikan; notifikasi push hanya tersedia setelah dipasang; background sync tidak tersedia. Fitur-fitur ini **tidak** termasuk dalam ruang lingkup keputusan ini.
 - Navigasi bawah menambah ruang di bagian bawah layar. Setiap halaman compact harus memberi padding bawah agar konten tidak tertutup bar.
 - **Hal terbuka yang perlu diputuskan sebelum merge:**
-  - Keranjang mobile: `design-web.md` (Revamp 2026-11, "Floating Mobile Cart Bar") menyebut bar melayang, sedangkan tangkapan layar menampilkan kartu ringkasan di akhir daftar. Pilih salah satu dan sinkronkan dokumen.
-  - Warna primer: tangkapan layar memakai merah-cokelat dan oranye, sedangkan `design-web.md` menetapkan `#8a3b0c` dan `#f58a2e`. Pastikan token CSS di `global.css` sesuai dengan keputusan final.
+  - ~~Keranjang mobile~~ — **diputuskan (2026-12-01):** ringkasan keranjang di mobile berupa kartu *sticky* di bagian bawah layar (bukan kartu di akhir daftar, dan bukan Floating Mobile Cart Bar dari Revamp 2026-11). Implementasi dan `design-web.md` mengikuti keputusan ini.
+  - Warna primer: **ditunda untuk fase ini.** Tangkapan layar (merah-cokelat dan oranye) dipertahankan sebagai acuan sementara; token `#8a3b0c` / `#f58a2e` di `design-web.md` belum diubah. Penyelarasan warna dilakukan di fase berikutnya.
   - Data contoh di tangkapan layar (harga Rp 1, 100 porsi, dan alamat serta nomor telepon) dapat terlihat di repo publik. Ganti dengan data contoh sebelum tangkapan layar dipertahankan di `docs/screenshots/`.
 
 ## 6. Verifikasi
