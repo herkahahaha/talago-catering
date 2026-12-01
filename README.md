@@ -2,7 +2,7 @@
 
 ## 🎯 Ringkasan
 
-Platform catering B2C/B2B hybrid untuk menjual nasi kotak dengan menu khas Padang di area Pontianak, Kalimantan Barat.
+Platform catering B2C/B2B hybrid untuk menjual nasi kotak dengan menu khas Padang di area Sintang, Kalimantan Barat.
 
 | Persona | Aplikasi | Stack |
 |---------|----------|-------|
@@ -40,19 +40,6 @@ docs/           Arsitektur, Docker, API, PRD mapping, ADR, design system
 
 ---
 
-## 🔑 Keputusan Desain Penting (ADR 0001)
-
-| Kode | Keputusan |
-|------|-----------|
-| **D1** | Batas porsi/order default **200** (bukan 50 PRD awal), configurable admin. Naikkan → `ensureMinimumHoldCeiling` menaikkan plafon hold hari-hari depan. |
-| **D2** | Minimum **50 porsi/order** (total, bukan per menu) — validasi keras server-side. |
-| **D3** | `targetMin` = indikator dapur, **tidak** batas checkout. |
-| **D4** | `PUT /admin/days/week/{date}` terapkan kapasitas/cut-off/jendela/target ke 1 minggu. |
-| **D5** | Menu soft delete (`is_active=false`); order lama pakai snapshot. |
-| **D6** | `totalRevenue` hanya order lunas; `grossOrderValue` semua order. |
-| **O3** | **Validasi:** `holdCeiling ≥ min(maxPortionsPerOrder, maxRegular)` (ditegakkan di `updateDay`). |
-
----
 
 ## Menjalankan
 
