@@ -3,6 +3,7 @@ import type { MenuItemDto } from '@catering/contracts';
 import { apiFetch, ClientError } from '../lib/client';
 import { cartPortions, cartSubtotal, clearCart, loadCart, saveCart, type CartItem } from '../lib/cart';
 import { rp } from '../lib/format';
+import { cn } from '../lib/cn';
 
 interface DayProp {
   date: string;
@@ -119,10 +120,16 @@ export default function MenuBrowser(props: Props) {
   return (
     <div class="menu-layout">
       <div>
-        <p class="tiny" style="margin: 0 0 0.65rem">
-          Tanggal dipilih: <strong>{selectedLabel()}</strong> · cut-off H-1 pukul 18.00 WIB · minimal{' '}
-          {props.minPortions} porsi
-        </p>
+        <div class="flex flex-cols gap-2 items-center mb-3 pl-0 xl:pl-2">
+            <p class={cn('tiny',"m-0")}>
+              Tanggal dipilih: <strong>{selectedLabel()}</strong>
+            </p>
+
+            <p class={cn("tiny", "m-0 whitespace-pre-line")}>
+              Cut-Off H-1 di jam 6 sore. Min Order <strong>{props.minPortions} porsi</strong>
+            </p>
+        </div>
+
         <div class="date-strip" role="group" aria-label="Pilih tanggal layanan">
           <For each={openDays()}>
             {(day) => (
@@ -175,6 +182,7 @@ export default function MenuBrowser(props: Props) {
                         <h3>{item.name}</h3>
                       </div>
                       <p class="dish-desc">{item.description}</p>
+
                       <div class="dish-actions">
                         <span class="dish-price">
                           {rp(item.price)}
@@ -225,33 +233,41 @@ export default function MenuBrowser(props: Props) {
               <For each={cart()}>
                 {(entry) => (
                   <div class="cart-item">
-                    <span>
-                      {entry.name} <span class="tiny">· {entry.portions} porsi</span>
-                    </span>
+                    <div class="flex flex-col flex-wrap">
+                      <span> {entry.name}</span>
+                      <span class="tiny">· {entry.portions} porsi</span>
+                    </div>
                     <span>{rp(entry.price * entry.portions)}</span>
                   </div>
                 )}
               </For>
             </div>
           </Show>
-          <div>
-            <strong>{totalPortions()} porsi</strong>
-            <small>
-              {totalPortions() === 0
-                ? `Minimal ${props.minPortions} porsi per pesanan`
-                : totalPortions() < props.minPortions
-                  ? `Kurang ${props.minPortions - totalPortions()} porsi lagi`
-                  : totalPortions() > props.maxPortions
-                    ? `Maksimal ${props.maxPortions} porsi per order`
-                    : `${rp(subtotal())} · tanggal ${date()}`}
-            </small>
+
+          <div class='flex items-baseline justify-between gap-2 pb-2'>
+            <div class='flex flex-col' >
+              <span class='font-black' >{totalPortions()} porsi</span>
+              <small>
+                {totalPortions() === 0
+                  ? `Minimal ${props.minPortions} porsi per pesanan`
+                  : totalPortions() < props.minPortions
+                    ? `Kurang ${props.minPortions - totalPortions()} porsi lagi`
+                    : totalPortions() > props.maxPortions
+                      ? `Maksimal ${props.maxPortions} porsi per order`
+                      : `${(date())}`}
+              </small>
+            </div>
+            <strong>{rp(subtotal())}</strong>
           </div>
           <Show
             when={canCheckout()}
-            fallback={<span class="btn btn-ghost btn-sm cart-hint">Pilih menu dulu</span>}
+            fallback={<span class="btn btn-ghost btn-sm cart-hint"> Pilih menu dulu</span>}
           >
+
             <a class="btn btn-amber" href="/checkout">
-              Lanjut ke checkout
+              <span class={cn("material-icons", 'text-[#2b1a11]')}>
+              shopping_bag
+              </span> Lanjut checkout
             </a>
           </Show>
         </div>
