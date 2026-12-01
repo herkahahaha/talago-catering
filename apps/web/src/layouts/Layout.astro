@@ -27,6 +27,14 @@ const path = new URL(Astro.request.url).pathname;
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="theme-color" content="#fffdfb" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Catering Talago" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <script src="/pwa-register.js" defer></script>
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />

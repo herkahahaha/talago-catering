@@ -71,6 +71,18 @@ Catatan terpisah: pemicu di `architecture.md` §9 ("kurir butuh offline → PWA 
   - Warna primer: **ditunda untuk fase ini.** Tangkapan layar (merah-cokelat dan oranye) dipertahankan sebagai acuan sementara; token `#8a3b0c` / `#f58a2e` di `design-web.md` belum diubah. Penyelarasan warna dilakukan di fase berikutnya.
   - Data contoh di tangkapan layar (harga Rp 1, 100 porsi, dan alamat serta nomor telepon) dapat terlihat di repo publik. Ganti dengan data contoh sebelum tangkapan layar dipertahankan di `docs/screenshots/`.
 
+## 5a. Implementasi awal (2026-12-01)
+
+Konfigurasi PWA dasar sudah ada di `apps/web`; logo final belum tersedia sehingga ikon masih placeholder.
+
+- `public/manifest.webmanifest`: `display: standalone`, `start_url: /`, ikon 192/512 dan maskable 512.
+- `public/icons/`: ikon placeholder monogram "CT" (`#8a3b0c`). **Ganti dengan logo final** sebelum rilis.
+- `public/sw.js`: cache-first untuk `/_astro/*` dan aset statis; navigasi HTML selalu jaringan dengan fallback `/offline.html`; `/api/*` dan non-GET tidak pernah di-cache.
+- `public/pwa-register.js` mendaftarkan service worker; `Layout.astro` memuat manifest, ikon, dan meta Apple.
+- `middleware.ts`: CSP menambah `manifest-src 'self'` dan `worker-src 'self'`.
+
+Belum termasuk: bar navigasi bawah dan kartu keranjang sticky (UI, lihat `design-web.md`).
+
 ## 6. Verifikasi
 
 ```bash

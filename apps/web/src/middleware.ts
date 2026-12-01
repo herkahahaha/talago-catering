@@ -14,6 +14,9 @@ const csp = [
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https:",
+  // PWA (ADR 0006): manifest dan service worker hanya dari origin yang sama.
+  "manifest-src 'self'",
+  "worker-src 'self'",
   "font-src 'self' data:",
   `connect-src 'self' ${PUBLIC_API}`,
   "frame-ancestors 'none'",
