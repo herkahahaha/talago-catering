@@ -30,6 +30,7 @@ Status: `[ ]` belum · `[~]` dikerjakan · `[x]` selesai
   - `position: fixed` di bagian bawah viewport, di atas bar navigasi (tidak ikut scroll)
   - Isi: item, porsi, total, tanggal, tombol "Lanjut checkout"
   - Kontrak API, nama field form, dan handler island tidak berubah
+  - [ ] **Cek manual:** jalankan API + web, pilih menu di `/menu`, pastikan kartu keranjang fixed di atas navigasi, tidak menutupi konten penting, dan tombol "Lanjut checkout" berfungsi (di 390px dan 834px)
 - [ ] **6. Selaraskan warna primer** _(ditunda ke fase berikutnya)_
   - Putuskan palet final: screenshot (merah-cokelat, oranye) vs token `#8a3b0c` / `#f58a2e`
   - Perbarui `design-web.md` dan `apps/web/src/styles/global.css`
