@@ -1647,8 +1647,18 @@
       margin: 0;
     }
 
-    .cart-bar .cart-lines {
+    .cart-bar .cart-lines,
+    .cart-bar .cart-title,
+    .cart-bar small {
       display: none;
+    }
+
+    .cart-bar-inner {
+      padding: 0.75rem 1rem;
+    }
+
+    .cart-bar .btn {
+      padding-block: 0.6rem;
     }
 
     main {
@@ -1657,7 +1667,7 @@
 
     /* Halaman dengan kartu keranjang butuh ruang tambahan di bawah daftar menu. */
     main:has(.cart-bar) {
-      padding-bottom: 17rem;
+      padding-bottom: 14rem;
     }
   }
 }
