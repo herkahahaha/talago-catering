@@ -151,7 +151,7 @@ Hanya transisi maju satu arah yang diizinkan lewat API admin; koreksi lain dicat
 | OTP | 6 digit, hash HMAC, 5 menit, maks 5 percobaan, rate limit per nomor |
 | Rate limit | tabel `rate_limits`, jendela tetap, kunci per IP / sesi / nomor / staf |
 | CAPTCHA | provider `challenge` (HMAC) atau `turnstile` |
-| Headers | API: nosniff, DENY frame, referrer policy; storefront: CSP baseline + headers |
+| Headers | API: nosniff, DENY frame, referrer policy; storefront: CSP baseline + headers. Storefront PWA (ADR 0006) menambah `manifest-src 'self'` dan `worker-src 'self'` |
 | Catatan pelanggan | dirender sebagai teks (auto-escape), tidak ada `innerHTML` |
 
 ## 9. Deployment
@@ -169,6 +169,8 @@ Postgres self-hosted). Panduan lengkap: [`docker.md`](docker.md).
   memakai image immutable bertag versi.
 - CDN/WAF: cache hanya `/menu`, `/availability`, aset statis; HTML tamu dinamis (cookie sesi) tidak
   di-cache penuh.
+- Service worker storefront (ADR 0006) hanya meng-cache aset statis dan shell offline. Respons `/api/*`,
+  HTML tamu yang memuat sesi, dan permintaan non-GET tidak pernah masuk cache service worker.
 - Pemicu pemecahan aplikasi mengikuti PRD §6.3 (rilis admin merusak checkout → pisahkan
   `apps/backoffice`; kurir butuh offline → PWA sendiri; >3 frontend dev atau aplikasi native →
   tambah `packages/ui` + aktifkan Turborepo remote cache; lebih dari satu dapur/kota →

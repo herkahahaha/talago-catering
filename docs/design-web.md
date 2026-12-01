@@ -190,6 +190,33 @@ front-matter di atas belum disinkronkan dan akan dirapikan pada siklus berikutny
 - **Bentuk**: kartu 24px, field 12px, tombol dan chip pil. Efek tiket miring pada beranda dihapus.
 - **Aturan perubahan**: restyle tidak boleh mengubah rute, handler island, nama field form, atau panggilan API.
 
+## Revamp 2026-12 — mobile bergaya aplikasi & PWA (berlaku untuk `apps/web`, status: diusulkan)
+
+Keputusan arah ada di [ADR 0006](adr/0006-storefront-pwa-ui-mobile.md). Bagian ini mencatat aturan UI mobile
+yang diambil dari tangkapan layar commit `64c875a` (branch `fe/revamp-web-ui`). Aturan di Revamp 2026-11 tetap
+berlaku untuk hal yang tidak disebut di sini.
+
+- **Navigasi bawah (compact dan medium, < 840px)**: bar kapsul melayang, empat tab tetap dalam urutan
+  Beranda, Menu, Cek Order, Pre Order. Ikon Material Symbols di atas label. Tab aktif berwarna merah-cokelat
+  (`primary`); tab tidak aktif berwarna ink. Bar memakai efek kaca buram (`backdrop-filter`) dengan latar
+  sedikit transparan. Konten halaman diberi padding bawah agar tidak tertutup bar. Di atas 840px navigasi
+  kembali ke header dan footer.
+- **Hero beranda (mobile)**: eyebrow huruf kapital berjarak lebar, judul terpusat bobot 800, sub-judul
+  satu kalimat, satu CTA pil. Foto utama 16:10 dengan sudut 24px dan atribusi foto kecil di pojok kiri bawah.
+- **Kartu hidangan (mobile)**: susunan horizontal. Gambar 1:1 di kiri, nama dan deskripsi (dua baris terpotong
+  dengan elipsis) di kanan, lalu harga dan pengendali porsi `- n +` di baris bawah. Pengendali porsi memakai
+  pil dengan tombol bulat 36px.
+- **Keranjang mobile**: sampai keputusan final, tangkapan layar menampilkan kartu ringkasan di akhir daftar menu
+  (judul "Keranjang pesanan", baris item, total, tanggal, tombol "Lanjut checkout" berwarna oranye `#e8893f`).
+  Ini **berbeda** dari "Floating Mobile Cart Bar" di bagian Components dan dari aturan Revamp 2026-11.
+  Pilih satu, lalu sinkronkan kedua tempat.
+- **Pre Order dan pesanan (mobile)**: kartu satu kolom, judul seksi bobot 700, label kecil huruf kapital
+  berwarna cokelat, jarak antar-kartu 16px. Tombol bantuan berupa tombol garis pil "Hubungi dapur via WhatsApp".
+- **Catatan informasi**: kotak "Yang perlu Anda tahu" memakai latar krem-merah muda (`#fbeee6`) dengan
+  border tipis. Setiap butir ditulis sebagai kalimat pendek, satu per baris.
+- **Aset contoh**: tangkapan layar hanya boleh memuat data contoh. Sebelum dipertahankan di repo publik,
+  hapus nomor telepon, alamat, dan harga atau porsi yang tampak nyata (lihat ADR 0006 §5).
+
 ## Brand & Style
 
 The design system embodies an artisan culinary storefront tailored for communal catering, family feasts, and celebration orders. Rooted in west sumatera culinary craft, hospitality, and tactile food aesthetics, the interface communicates heritage, generosity, and meticulous care. 
