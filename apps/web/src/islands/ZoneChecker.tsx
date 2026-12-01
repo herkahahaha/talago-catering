@@ -9,7 +9,7 @@ interface AreaResult {
 }
 
 export default function ZoneChecker() {
-  const [district, setDistrict] = createSignal('Pontianak Kota');
+  const [district, setDistrict] = createSignal('Kota Sintang');
   const [loading, setLoading] = createSignal(false);
   const [result, setResult] = createSignal<AreaResult | null>(null);
   const [error, setError] = createSignal<string | null>(null);
