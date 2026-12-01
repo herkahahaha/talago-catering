@@ -2,8 +2,9 @@
 import Layout from '../layouts/Layout.astro';
 import MenuBrowser from '../islands/MenuBrowser';
 import { serverApi } from '../lib/api';
+import { cn } from '../lib/cn';
 
-const availability = await serverApi.availability(30).catch(() => null);
+const availability = await serverApi.availability(14).catch(() => null);
 const minPortions = availability?.minPortions ?? 0;
 const openDays =
   availability?.days.filter(
@@ -22,16 +23,18 @@ const dayProps = openDays.map((day) => ({
 ---
 
 <Layout
-  title="Menu & tanggal · Sajian Kita"
+  title="Menu & tanggal · Catering Sintang"
   description="Pilih tanggal layanan dan hidangan katering. Minimal 50 porsi, cut-off H-1 pukul 18.00 WIB."
 >
   <div class="container page-head">
-    <span class="eyebrow">Menu &amp; tanggal</span>
-    <h1 style="max-width: 18ch">Pilih tanggal, lalu pilih porsi.</h1>
-    <p class="muted" style="max-width: 56ch">
-      Setiap tanggal punya sisa porsi sendiri. Keranjang terikat satu tanggal; mengganti tanggal akan
-      mengosongkan keranjang.
-    </p>
+    <!-- <span class="eyebrow">Menu &amp; tanggal</span> -->
+    <div class="bg-linear-to-r from-[#f58a2e] via-50% to-orange-500 p-4 rounded-2xl">
+      <h1 class="max-w-3xl text-[#fff7f2]">Pilih tanggal lalu pilih porsi</h1>
+      <p class="max-w-xl text-[#fff7f2]">
+        Setiap tanggal punya sisa porsi sendiri. Keranjang terikat satu tanggal mengganti tanggal akan
+        mengosongkan keranjang.
+      </p>
+    </div>
   </div>
 
   <div class="container" style="padding-bottom: 3rem">
@@ -57,12 +60,16 @@ const dayProps = openDays.map((day) => ({
       />
     )}
 
-    <div class="alert alert-info" style="margin-top: 2rem">
-      Butuh lebih dari {availability?.maxPortionsPerOrder ?? 50} porsi?{' '}
-      <a href="/quote" style="font-weight: 700">
-        Minta penawaran
-      </a>{' '}
-      agar harga dan jadwal produksi disepakati lebih dulu.
+    <div class={cn('alert alert-info', 'hidden mt-8 min-w-2/3')}>
+      <p>
+        Butuh lebih dari {availability?.maxPortionsPerOrder ?? 50} porsi?{' '}
+        <span>
+          <a href="/quote" style="font-weight: 700">
+            Minta penawaran
+          </a>
+        </span>{' '}
+        agar harga dan jadwal produksi disepakati lebih dulu.
+      </p>
     </div>
   </div>
 </Layout>
