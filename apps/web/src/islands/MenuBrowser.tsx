@@ -67,6 +67,17 @@ export default function MenuBrowser(props: Props) {
   const canCheckout = createMemo(
     () => totalPortions() >= props.minPortions && totalPortions() <= props.maxPortions,
   );
+  const remainingPortions = createMemo(() => Math.max(0, props.minPortions - totalPortions()));
+  const progressPct = createMemo(() =>
+    props.minPortions > 0 ? Math.min(100, (totalPortions() / props.minPortions) * 100) : 100,
+  );
+  const cartStatus = createMemo(() => {
+    if (totalPortions() === 0) return `Pilih porsi dulu. Minimal ${props.minPortions} porsi per pesanan.`;
+    if (totalPortions() < props.minPortions) return `Tambah ${remainingPortions()} porsi lagi untuk bisa checkout.`;
+    if (totalPortions() > props.maxPortions)
+      return `Kurangi ${totalPortions() - props.maxPortions} porsi. Maksimal ${props.maxPortions} porsi per order.`;
+    return `Siap checkout untuk ${date()}`;
+  });
   const portionsOf = (id: string) => cart().find((item) => item.menuItemId === id)?.portions ?? 0;
   const selectedLabel = () => longDateLabel.format(new Date(`${date()}T12:00:00+07:00`));
 
@@ -244,24 +255,30 @@ export default function MenuBrowser(props: Props) {
             </div>
           </Show>
 
+          <div
+            class="cart-progress"
+            role="progressbar"
+            aria-label="Progres minimal porsi"
+            aria-valuemin={0}
+            aria-valuemax={props.minPortions}
+            aria-valuenow={Math.min(totalPortions(), props.minPortions)}
+          >
+            <span style={{ width: `${progressPct()}%` }} />
+          </div>
           <div class='flex items-baseline justify-between gap-2 pb-2'>
             <div class='flex flex-col' >
               <span class='font-black' >{totalPortions()} porsi</span>
-              <small>
-                {totalPortions() === 0
-                  ? `Minimal ${props.minPortions} porsi per pesanan`
-                  : totalPortions() < props.minPortions
-                    ? `Kurang ${props.minPortions - totalPortions()} porsi lagi`
-                    : totalPortions() > props.maxPortions
-                      ? `Maksimal ${props.maxPortions} porsi per order`
-                      : `${(date())}`}
-              </small>
+              <small>{cartStatus()}</small>
             </div>
             <strong>{rp(subtotal())}</strong>
           </div>
           <Show
             when={canCheckout()}
-            fallback={<span class="btn btn-ghost btn-sm cart-hint"> Pilih menu dulu</span>}
+            fallback={
+              <button type="button" class="btn btn-amber" disabled aria-disabled="true">
+                <span class={cn("material-icons", 'text-[#2b1a11]')}>shopping_bag</span> Lanjut checkout
+              </button>
+            }
           >
 
             <a class="btn btn-amber" href="/checkout">

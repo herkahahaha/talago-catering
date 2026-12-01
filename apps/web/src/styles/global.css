@@ -1607,13 +1607,28 @@
     }
   }
 
-  /* PWA mobile (ADR 0006): navigasi bawah dan kartu keranjang fixed di bawah 840px. */
-  @media (min-width: 840px) {
-    .mobile-nav {
-      display: none;
-    }
+  /* Progres minimal porsi di kartu keranjang (semua ukuran layar). */
+  .cart-progress {
+    height: 6px;
+    margin-bottom: 0.75rem;
+    border-radius: 999px;
+    background: #f3dccd;
+    overflow: hidden;
+  }
+  .cart-progress span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: #f58a2e;
+    transition: width 0.25s ease;
+  }
+  .cart-bar .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none;
   }
 
+  /* PWA mobile (ADR 0006): navigasi bawah dan kartu keranjang fixed di bawah 840px. */
   @media (max-width: 839px) {
     .site-footer {
       position: fixed;
@@ -1648,8 +1663,7 @@
     }
 
     .cart-bar .cart-lines,
-    .cart-bar .cart-title,
-    .cart-bar small {
+    .cart-bar .cart-title {
       display: none;
     }
 
