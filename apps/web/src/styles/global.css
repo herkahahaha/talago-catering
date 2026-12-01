@@ -1637,19 +1637,27 @@
       display: none;
     }
 
+    /* Kartu keranjang ringkas di mobile: daftar item disembunyikan agar tidak menutupi menu. */
     .cart-bar {
       position: fixed;
       left: 1rem;
       right: 1rem;
-      bottom: 7.5rem;
+      bottom: 6.5rem;
       z-index: 40;
       margin: 0;
-      max-height: 45vh;
-      overflow-y: auto;
+    }
+
+    .cart-bar .cart-lines {
+      display: none;
     }
 
     main {
       padding-bottom: 9rem;
+    }
+
+    /* Halaman dengan kartu keranjang butuh ruang tambahan di bawah daftar menu. */
+    main:has(.cart-bar) {
+      padding-bottom: 17rem;
     }
   }
 }
