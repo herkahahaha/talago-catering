@@ -81,7 +81,16 @@ Konfigurasi PWA dasar sudah ada di `apps/web`; logo final belum tersedia sehingg
 - `public/pwa-register.js` mendaftarkan service worker; `Layout.astro` memuat manifest, ikon, dan meta Apple.
 - `middleware.ts`: CSP menambah `manifest-src 'self'` dan `worker-src 'self'`.
 
-Belum termasuk: bar navigasi bawah dan kartu keranjang fixed (UI, lihat `design-web.md`).
+### UI mobile (diimplementasi sesudahnya, 2026-12-01)
+
+- **Navigasi bawah** (`Footer.astro`): empat tab, `position: fixed` di bawah 840px. Di atas 840px tidak tampil (`hidden max-[839px]:grid`). Desktop footer disembunyikan di mobile.
+- **Kartu keranjang** (`MenuBrowser.tsx`, `global.css`): `position: fixed` di atas navigasi; ringkas (tanpa daftar item dan judul); bilah progres menuju minimal porsi; teks status (kurang/lebih/siap); tombol "Lanjut checkout" disabled sampai porsi memenuhi syarat.
+- **Padding halaman**: `main` 9rem; `main:has(.cart-bar)` 14rem.
+- Kontrak API, handler island, dan nama field form tidak diubah.
+
+Belum termasuk: ikon final, uji perangkat (Android/iOS), dan penyelarasan warna primer (lihat `design-web.md`).
+
+Catatan verifikasi: pengujian di headless Chrome memakai mock API (`/availability`, `/menu`) dan localStorage keranjang; belum diuji dengan data menu asli.
 
 ## 6. Verifikasi
 

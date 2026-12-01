@@ -26,11 +26,18 @@ Status: `[ ]` belum · `[~]` dikerjakan · `[x]` selesai
   - Empat tab: Beranda, Menu, Cek Order, Pre Order
   - Tab aktif sesuai halaman; konten diberi padding bawah agar tidak tertutup
   - Ikon Material Symbols, efek kaca buram
-- [x] **5. Kartu keranjang fixed mobile** (diimplementasi, belum terlihat karena API belum jalan) (`< 840px`)
-  - `position: fixed` di bagian bawah viewport, di atas bar navigasi (tidak ikut scroll)
-  - Isi: item, porsi, total, tanggal, tombol "Lanjut checkout"
+- [x] **5. Kartu keranjang fixed mobile** (`< 840px`)
+  - `position: fixed` di atas navigasi bawah; ringkas (tanpa daftar item dan judul)
+  - Bilah progres menuju minimal porsi; teks status ("Tambah N porsi lagi…", "Kurangi N porsi…", "Siap checkout…")
+  - Tombol "Lanjut checkout" disabled sampai porsi memenuhi minimal dan tidak melebihi maksimal
+  - Padding halaman menu (`main:has(.cart-bar)`) agar item terakhir bisa di-scroll di atas kartu
   - Kontrak API, nama field form, dan handler island tidak berubah
-  - [ ] **Cek manual:** jalankan API + web, pilih menu di `/menu`, pastikan kartu keranjang fixed di atas navigasi, tidak menutupi konten penting, dan tombol "Lanjut checkout" berfungsi (di 390px dan 834px)
+  - [x] Uji dengan mock API di headless Chrome (412px): status, progres, dan tombol disabled
+  - [ ] **Cek manual:** dengan menu asli, pastikan kartu tidak menutupi konten penting dan tombol berfungsi (390px dan 834px)
+- [x] **5b. Navigasi bawah tidak tampil di desktop** (`hidden max-[839px]:grid` pada `Footer.astro`)
+  - [x] Diuji di 1440px: navigasi tidak tampil, footer desktop normal
+- [x] **5c. Alur checkout bolak-balik** — menu → "Lanjut checkout" → "Ubah pesanan" → menu (diuji dengan mock API; kembali ke `/menu` dengan keranjang tersimpan)
+- [ ] **5d. Uji pada perangkat** — Android Chrome dan iOS Safari untuk navigasi bawah dan kartu fixed
 - [ ] **6. Selaraskan warna primer** _(ditunda ke fase berikutnya)_
   - Putuskan palet final: screenshot (merah-cokelat, oranye) vs token `#8a3b0c` / `#f58a2e`
   - Perbarui `design-web.md` dan `apps/web/src/styles/global.css`
