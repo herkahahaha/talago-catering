@@ -2,7 +2,9 @@
 import Layout from '../layouts/Layout.astro';
 import ZoneChecker from '../islands/ZoneChecker';
 import { serverApi } from '../lib/api';
-import { formatShortDate, rp } from '../lib/format';
+// import { formatShortDate, rp } from '../lib/format';
+import { Show } from 'solid-js';
+import { cn } from '../lib/cn';
 
 const availability = await serverApi.availability(14).catch(() => null);
 const minPortions = availability?.minPortions ?? 50;
@@ -13,80 +15,88 @@ const openDays =
   ) ?? [];
 const firstDate = openDays[0]?.date;
 const menu = firstDate ? await serverApi.menu(firstDate).catch(() => null) : null;
-const preview = menu?.items.slice(0, 3) ?? [];
+const preview = menu?.items.slice(0, 4) ?? [];
 ---
 
 <Layout>
   <section class="hero">
     <div class="container">
-      <div class="hero-card">
-        <div class="hero-grid">
-          <div>
-            <span class="eyebrow">Katering Pontianak · pesan H-1</span>
-            <h1>
-              Masak untuk <em class="accent">acara Anda</em>, bukan sekadar pesan antar.
-            </h1>
-            <p class="hero-lede">
-              Menu rumahan dimasak segar untuk syukuran, rapat kantor, dan makan siang bersama. Pesan per
-              porsi, minimal {minPortions} porsi, gratis ongkir di area Pontianak.
-            </p>
-            <div class="hero-cta">
-              <a class="btn btn-primary" href={firstDate ? `/menu?date=${firstDate}` : '/menu'}>
-                Pesan untuk {firstDate ? formatShortDate(firstDate) : 'tanggal terdekat'}
-              </a>
-              <a class="btn btn-ghost" href="/quote">
-                Butuh &gt;{maxPortions} porsi?
-              </a>
-            </div>
-          </div>
+      <div class="flex flex-col items-center text-center">
+        <span class="eyebrow">Makan lamak basamo samo</span>
+        <h1 class="max-w-4xl text-[#a63f35]">Catering dan Nasi Kotak Talago Sintang</h1>
+        <p class="max-w-3xl">Catering Anti Drama. PO Lancar, Perut Kenyang. 50-200 Pax, Ready!</p>
 
-          <div class="menu-ticket" aria-label="Contoh paket pesanan">
-            <div class="ticket-head">
-              <strong style="font-size: 1.1rem">Contoh pesanan</strong>
-              <span class="badge badge-amber">{firstDate ? formatShortDate(firstDate) : 'H-1'}</span>
-            </div>
-            {preview.length > 0 ? (
-              preview.map((item) => (
-                <div class="ticket-row">
-                  <span>{item.name}</span>
-                  <span>{rp(item.price)} / porsi</span>
-                </div>
-              ))
-            ) : (
-              <p class="muted" style="margin: 0">
-                Menu sedang disiapkan. Hubungi dapur untuk ketersediaan hari ini.
-              </p>
-            )}
-            <div class="ticket-total">
-              <span>{preview.length > 0 ? 'Mulai dari' : 'Informasi'}</span>
-              <span>
-                {preview.length > 0 ? rp(Math.min(...preview.map((item) => item.price)) * minPortions) : '—'}
-              </span>
-            </div>
-            <p class="tiny" style="margin: 1rem 0 0">
-              Setiap pesanan dihitung dalam <strong>porsi hidangan</strong>, bukan pax. Total porsi dari
-              beberapa hidangan dijumlahkan.
-            </p>
+        <div class="flex items-baseline gap-2 mt-0 lg:mt-5">
+          <div class="">
+            <a class="btn btn-crimson" href="/menu">
+              Cek Menu &amp; Estimasi
+            </a>
           </div>
+          <!-- <div class="">
+            <a class="btn btn-ghost" href="/quote">
+              Porsi Besar
+            </a>
+          </div> -->
         </div>
       </div>
+    </div>
 
+    <div class={cn('container', 'relative my-4 lg:my-8')}>
+      <div class="relative rounded-[14px] w-full h-52 xl:h-96 overflow-hidden">
+        <img
+          class="aspect-video w-full h-full object-cover"
+          src={`https://images.pexels.com/photos/37109664/pexels-photo-37109664.jpeg`}
+          alt="uda menyanduak samba"
+          loading="lazy"
+        />
+      </div>
+
+      <span class="absolute bottom-0 pl-4 pb-4 text-[8px] md:text-xs italic text-amber-50">
+        picture by{' '}
+        <a href="https://www.pexels.com/@noval/" aria-label="noval gani was a man behind the camera">
+          {' '}
+          Noval Gani{' '}
+        </a>{' '}
+      </span>
+    </div>
+
+    <div class="container">
       <div class="feature-row">
-        <div class="feature">
-          <strong>{minPortions} porsi</strong>
-          <span>minimum per pesanan</span>
+        <div class={cn('feature', 'flex flex-col lg:flex-row items-center gap-0 md:gap-1')}>
+          <div class="w-fit h-fit">
+            <span class={cn('material-icons', 'text-[#6b2f0c] text-2xl lg:text-5xl')}>room_service</span>
+          </div>
+          <div class="text-center lg:text-left">
+            <strong>{minPortions} porsi</strong>
+            <span class="sr-only lg:not-sr-only">minimum per pesanan</span>
+          </div>
         </div>
-        <div class="feature">
-          <strong>18.00 WIB</strong>
-          <span>cut-off H-1</span>
+        <div class={cn('feature', 'flex flex-col lg:flex-row items-center gap-0 md:gap-1')}>
+          <div class="w-fit h-fit">
+            <span class={cn('material-icons', 'text-[#6b2f0c] text-2xl lg:text-5xl')}>hourglass_bottom</span>
+          </div>
+          <div class="text-center lg:text-left">
+            <strong>H-1</strong>
+            <span class="sr-only lg:not-sr-only">cut-off harian</span>
+          </div>
         </div>
-        <div class="feature">
-          <strong>Gratis</strong>
-          <span>ongkir area kota</span>
+        <div class={cn('feature', 'flex flex-col lg:flex-row items-center gap-0 md:gap-1')}>
+          <div class="w-fit h-fit">
+            <span class={cn('material-icons', 'text-[#6b2f0c] text-2xl lg:text-5xl')}>local_shipping</span>
+          </div>
+          <div class="text-center lg:text-left">
+            <strong>Gratis</strong>
+            <span class="sr-only lg:not-sr-only">ongkir area kota Sintang</span>
+          </div>
         </div>
-        <div class="feature">
-          <strong>10 menit</strong>
-          <span>slot ditahan saat checkout</span>
+        <div class={cn('feature', 'flex flex-col lg:flex-row items-center gap-0 md:gap-1')}>
+          <div class="w-fit h-fit">
+            <span class={cn('material-icons', 'text-[#6b2f0c] text-2xl lg:text-5xl')}>timer</span>
+          </div>
+          <div class="text-center lg:text-left">
+            <strong>10 menit</strong>
+            <span class="sr-only lg:not-sr-only">slot ditahan saat checkout</span>
+          </div>
         </div>
       </div>
     </div>
@@ -95,76 +105,84 @@ const preview = menu?.items.slice(0, 3) ?? [];
   <section class="section" id="menu-pilihan">
     <div class="container">
       <div class="section-head">
-        <div>
-          <span class="eyebrow">Menu pilihan</span>
-          <h2>Dimasak hari itu, untuk hari itu.</h2>
+        <div class="flex flex-col items-center md:items-start text-center md:text-left">
+          <!-- <span class="eyebrow">Menu pilihan</span> -->
+          <h2>Menu Masakan Padang</h2>
+          <p>
+            Checkout di sini aja, dikirim ontime tanpa ribet, Pilih tanggal dan mix menu yang cocok untuk
+            melengkapi acaramu
+          </p>
         </div>
-        <p>Menu bisa berubah per tanggal. Sisa porsi selalu ditampilkan sebelum Anda memesan.</p>
+        <a class="btn btn-ghost" href="/menu">
+          Lihat semua menu &amp; tanggal
+        </a>
       </div>
-      <div class="menu-grid">
+
+      <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
         {preview.map((item) => (
           <article class="dish">
             <div class="dish-media" data-category={item.category} aria-hidden="true">
-              <span class="dish-glyph">
+              <Show when={item.imageUrl} fallback={<span class="dish-glyph">food img</span>}>
+                <img src={item.imageUrl!} alt="" loading="lazy" />
+              </Show>
+
+              <!-- <span class="dish-glyph">
                 {item.name
-                  .split(' ')
+                  .split(/\s+/)
                   .slice(0, 2)
-                  .map((word) => word[0])
+                  .map((word) => word[0]?.toUpperCase() ?? '')
                   .join('')}
-              </span>
+              </span> -->
             </div>
             <div class="dish-body">
               <div class="dish-title">
                 <h3>{item.name}</h3>
-                <span class="dish-price">{rp(item.price)}</span>
+                <!-- <span class="dish-price">{rp(item.price)}</span> -->
               </div>
-              <p class="dish-desc">{item.description}</p>
-              <div class="dish-actions">
+              <p class={cn('dish-desc', 'hidden lg:block ')}>{item.description}</p>
+              <!-- <div class="dish-actions">
                 <span class="badge">per porsi</span>
                 <a class="btn btn-ghost btn-sm" href={firstDate ? `/menu?date=${firstDate}` : '/menu'}>
                   Pilih
                 </a>
-              </div>
+              </div> -->
             </div>
           </article>
         ))}
       </div>
-      <div style="margin-top: 1.4rem">
-        <a class="btn btn-primary" href="/menu">
-          Lihat semua menu &amp; tanggal
-        </a>
-      </div>
     </div>
   </section>
 
-  <section class="section band-soft" id="cara-pesan">
-    <div class="container">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">Cara pesan</span>
-          <h2>Tiga langkah, lalu dapur memasak.</h2>
+  <!-- cara order -->
+  <section class="section" id="cara-pesan">
+    <div class={cn('container', 'grid grid-cols-1 md:grid-cols-4 gap-4')}>
+      <div class={cn('section-head', 'm-0')}>
+        <div class="h-full p-4">
+          <span class={cn('eyebrow')}>Cara pesan</span>
+          <h2 class="">Tiga langkah sebelum dapur memasak.</h2>
         </div>
       </div>
-      <div class="steps">
-        <div class="step">
+
+      <div class={cn('steps')}>
+        <div class={cn('step', 'bg-[#121212]')}>
           <span class="step-num">01</span>
-          <h3>Pilih tanggal &amp; menu</h3>
-          <p>
+          <h3 class="text-[#fbe5d6]">Pilih tanggal &amp; menu</h3>
+          <p class="text-[#fbe5d6]">
             Kalender menampilkan sisa porsi per tanggal. Keranjang terikat satu tanggal dan minimal{' '}
             {minPortions} porsi.
           </p>
         </div>
-        <div class="step">
+        <div class={cn('step', 'bg-[#a51c30]')}>
           <span class="step-num">02</span>
-          <h3>Isi data &amp; bayar</h3>
-          <p>
+          <h3 class="text-[#fbe5d6]">Isi data &amp; bayar</h3>
+          <p class="text-[#fbe5d6]">
             Isi nama, nomor HP, dan alamat. Pilih QRIS atau VA. Slot ditahan 10 menit selama Anda membayar.
           </p>
         </div>
-        <div class="step">
+        <div class={cn('step', 'bg-[#f58a2e]')}>
           <span class="step-num">03</span>
-          <h3>Pantau status</h3>
-          <p>
+          <h3 class="text-[#fbe5d6]">Pantau status</h3>
+          <p class="text-[#fbe5d6]">
             Simpan tautan status. Anda bisa melihat status masak, pengantaran, dan menyelesaikan pembayaran
             dari sana.
           </p>
@@ -173,44 +191,64 @@ const preview = menu?.items.slice(0, 3) ?? [];
     </div>
   </section>
 
+  <!-- Section jangkauan area pesanan -->
   <section class="section" id="area">
-    <div class="container split">
-      <div>
-        <span class="eyebrow">Area pengantaran</span>
-        <h2>Kami antar di Pontianak, gratis.</h2>
-        <p class="muted">
-          Zona layanan kami satu kota. Ketik kecamatan Anda untuk memastikan alamat terjangkau. Titik peta
-          bersifat opsional.
-        </p>
+    <div class={cn('container', 'grid grid-cols-1 md:grid-cols-2 gap-4')}>
+      <div class="hidden lg:block relative overflow-hidden w-full h-full rounded-2xl">
+        <img
+          class="aspect-video object-contain md:object-cover"
+          src="https://cdn.pixabay.com/photo/2026/07/10/14/09/franchement_mic-food-10371701_1280.png"
+          alt="artwork ilustrasi makanan dalam bentuk kartun"
+          loading="lazy"
+        />
+
+        <span class="absolute bottom-0 pl-4 pb-4 text-xs italic">
+          artwork by{' '}
+          <a
+            href="https://pixabay.com/users/franchement_mic-52861844/"
+            aria-label="Franchement_mic was a man behind the artwork"
+          >
+            Franchement mic
+          </a>{' '}
+        </span>
+      </div>
+
+      <div class="col-span-2 lg:col-span-1">
+        <div class="flex flex-col items-center xl:items-start text-center xl:text-left">
+          <span class="eyebrow">Area pengantaran</span>
+          <h2>Gratis Anter khusus Kota Sintang</h2>
+          <p class="muted">
+            Zona layanan kami satu kota. Ketik kecamatan Anda untuk memastikan alamat terjangkau. Titik peta
+            bersifat opsional.
+          </p>
+        </div>
         <div class="panel" style="margin-top: 1rem">
           <ZoneChecker client:load />
         </div>
       </div>
-      <div class="cta-band" style="flex-direction: column; align-items: flex-start; justify-content: center">
-        <span class="eyebrow" style="color: var(--amber-bright)">
-          Pesanan besar
-        </span>
-        <h2>Lebih dari {maxPortions} porsi?</h2>
-        <p>
-          Kami kerjakan lewat jalur penawaran: menu disepakati, harga menyesuaikan volume, dan jadwal produksi
-          dikunci khusus untuk acara Anda.
-        </p>
+    </div>
+  </section>
+
+  <!-- Section CTA Pesanan besar -->
+  <section class="section">
+    <div class="container">
+      <div class={cn('cta-band', 'flex flex-col items-center justify-center text-center')}>
+        <h2>Mau Lebih dari {maxPortions} porsi tanpa ribet?</h2>
         <a class="btn btn-amber" href="/quote">
           Minta penawaran
         </a>
-        <p class="tiny" style="color: #ffdcc4">
-          PO korporat dibayar di muka; tidak ada termin.
-        </p>
+        <span class={cn('tiny', 'text-[#fff7f2]')}>Nagasaki ancua dek bom, Kami ancua dek bon</span>
       </div>
     </div>
   </section>
 
-  <section class="section band-soft" id="faq">
+  <!-- Section F and Q -->
+  <section class="section" id="faq">
     <div class="container">
       <div class="section-head" style="justify-content: center; text-align: center">
         <div>
           <span class="eyebrow">Pertanyaan umum</span>
-          <h2>Yang sering ditanyakan.</h2>
+          <h2>Yang sering ditanyakan</h2>
         </div>
       </div>
       <div class="faq">
@@ -223,7 +261,10 @@ const preview = menu?.items.slice(0, 3) ?? [];
         </details>
         <details>
           <summary>Kapan batas waktu memesan?</summary>
-          <p>Pesanan dibuat H-1 sebelum pukul 18.00 WIB. Sisa porsi tiap tanggal terlihat di halaman menu.</p>
+          <p>
+            Pesanan dibuat H-1 sebelum jam 6 sore. Sisa porsi tiap tanggal terlihat di halaman menu untuk
+            pemesanan reguler.
+          </p>
         </details>
         <details>
           <summary>Berapa lama slot ditahan saat checkout?</summary>
@@ -235,7 +276,7 @@ const preview = menu?.items.slice(0, 3) ?? [];
         <details>
           <summary>Apakah ada ongkos kirim?</summary>
           <p>
-            Pengantaran di area kota Pontianak gratis. Ketik kecamatan Anda di atas untuk memastikan alamat
+            Pengantaran di area kota Sintang gratis. Ketik kecamatan Anda di atas untuk memastikan alamat
             terjangkau.
           </p>
         </details>
