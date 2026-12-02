@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* M3 corner radius scale (dp). Shared by Tailwind utilities and CSS vars. */
+@theme {
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 28px;
+}
+
 @layer reset, base, components, utilities;
 
 @layer reset {
@@ -80,8 +89,8 @@
 
     --shadow-sm: 0 1px 2px rgb(90 40 12 / 6%), 0 8px 24px -18px rgb(90 40 12 / 38%);
     --shadow-md: 0 2px 4px rgb(90 40 12 / 5%), 0 24px 60px -36px rgb(90 40 12 / 50%);
-    --radius: 14px;
-    --radius-lg: 24px;
+    --radius: var(--radius-lg);      /* 16px: panels, alerts, small cards */
+    --radius-card: var(--radius-xl); /* 28px: cards, dish cards, pay box */
     --font-display:
       'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system,
       'Segoe UI', Roboto, sans-serif;
@@ -129,7 +138,7 @@
   h2 {
     font-family: 'Changa One';
     font-weight: 400;
-    font-size: clamp(1.6rem, 2.8vw, 1.2rem);
+    font-size: clamp(1.6rem, 2.8vw, 2.2rem);
   }
   h3 {
     font-size: 1.15rem;
@@ -360,7 +369,7 @@
 
   .btn-sm {
     padding: 0.5rem 0.95rem;
-    min-height: 36px;
+    min-height: 44px;
     font-size: 0.84rem;
   }
 
@@ -435,7 +444,7 @@
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-card);
     box-shadow: var(--shadow-sm);
   }
 
@@ -447,11 +456,11 @@
   }
 
   .card.panel {
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-card);
   }
 
   .section {
-    padding: clamp(2.2rem, 5vw, 3.6rem) 0;
+    padding: clamp(2rem, 5vw, 3.5rem) 0;
   }
 
   .section-head {
@@ -473,7 +482,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    padding: 0.25rem 0.7rem;
+    padding: 0.25rem 0.625rem;
     border-radius: 999px;
     font-size: 0.72rem;
     font-weight: 700;
@@ -537,7 +546,7 @@
   .hero-card {
     position: relative;
     overflow: hidden;
-    border-radius: 32px;
+    border-radius: var(--radius-card);
     padding: clamp(1.4rem, 4vw, 3rem);
     background:
       radial-gradient(520px 320px at 100% 0%, rgb(245 138 46 / 28%), transparent 70%),
@@ -601,7 +610,7 @@
   .menu-ticket {
     padding: 1.3rem;
     background: var(--surface);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-card);
     box-shadow: var(--shadow-md);
     border: 1px solid var(--border);
   }
@@ -786,7 +795,7 @@
     flex: 0 0 auto;
     min-width: 88px;
     padding: 0.65rem 0.8rem;
-    border-radius: 16px;
+    border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--surface) ;
     text-align: center;
@@ -852,7 +861,7 @@
     overflow: hidden;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-card);
     box-shadow: var(--shadow-sm);
     transition:
       box-shadow 160ms ease,
@@ -911,7 +920,7 @@
   }
 
   .dish-body {
-    padding: 1rem 1.05rem 1.1rem;
+    padding: 1rem;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -958,8 +967,8 @@
     align-items: center;
     gap: 16px;
     height: 150px;
-    padding: 19px 16px;
-    border-radius: 20px;
+    padding: 16px;
+    border-radius: var(--radius);
   }
 
   .menu-grid--list .dish-media {
@@ -967,7 +976,8 @@
     width: 112px;
     height: 112px;
     aspect-ratio: 1;
-    border-radius: 16px;
+    /* concentric: outer 16px − inset 16px = 0, floored to 4px for optical roundness */
+    border-radius: var(--radius-xs);
   }
 
   .menu-grid--list .dish-media .dish-glyph {
@@ -1007,8 +1017,8 @@
   }
 
   .menu-grid--list .qty button {
-    width: 28px;
-    height: 28px;
+    width: 36px;
+    height: 36px;
     font-size: 1rem;
   }
 
@@ -1196,7 +1206,7 @@
   .textarea {
     width: 100%;
     padding: 0.72rem 0.9rem;
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: #fffefc;
     transition:
@@ -1230,7 +1240,7 @@
     gap: 0.7rem;
     padding: 0.9rem 1rem;
     border: 1px solid var(--border-strong);
-    border-radius: 14px;
+    border-radius: var(--radius-md);
     background: #fffefc;
     cursor: pointer;
     transition:
@@ -1379,7 +1389,7 @@
   .pay-box {
     background: linear-gradient(160deg, #8a3b0c, #5e2706);
     color: #fff3ea;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-card);
     padding: 1.4rem;
     box-shadow: var(--shadow-md);
   }
@@ -1491,7 +1501,7 @@
    */
 
   /* Expanded ke atas: keranjang menjadi panel samping. */
-  @media (min-width: 834px) {
+  @media (min-width: 840px) {
     .hero-grid,
     .status-grid,
     .split {
@@ -1532,25 +1542,6 @@
       display: none;
     }
 
-    .site-footer {
-      margin: auto;
-      width: 20rem;
-      position: sticky;
-      bottom: 0.875rem;
-      z-index: 60;
-      backdrop-filter: blur(16px);
-      background: transparent;
-      border-top: 0;
-      border-radius: 48px;
-      padding: 0.6rem 0;
-      color: var(--ink);
-      font-size: 0.75rem;
-    }
-
-    .site-footer .footer-grid, .site-footer .footer-meta {
-      display: none;
-    }
-
     .nav-mobile a[aria-current='page'] {
       color: var(--danger-deep) !important;
     }
@@ -1571,7 +1562,7 @@
     }
 
     .feature {
-      padding: 2px;
+      padding: 16px;
     }
 
     .feature strong {
@@ -1600,7 +1591,7 @@
     }
 
     .hero-card {
-      border-radius: 24px;
+      border-radius: var(--radius);
     }
     .site-header .inner {
       height: 64px;
@@ -1637,7 +1628,7 @@
       bottom: 0.875rem;
       z-index: 60;
       margin: 0 auto;
-      width: 20rem;
+      width: min(20rem, calc(100% - 2rem));
       backdrop-filter: blur(16px);
       background: rgb(251 247 238 / 0.8);
       border-top: 0;
