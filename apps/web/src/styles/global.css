@@ -303,7 +303,7 @@
     gap: 0.55rem;
     padding: 0.8rem 1.3rem;
     min-height: 44px;
-    border-radius: 999px;
+    border-radius: 48px;
     border: 1px solid transparent;
     font-weight: 700;
     font-size: 0.93rem;
@@ -451,8 +451,9 @@
   .panel {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-card);
     padding: clamp(1rem, 2vw, 1.4rem);
+    margin-block-end: 3rem;
   }
 
   .card.panel {
@@ -874,8 +875,8 @@
 
   .dish-media {
     position: relative;
-    aspect-ratio: 16 / 10;
-    display: grid;
+    /*aspect-ratio: 16 / 10;*/
+    /*display: grid;*/
     place-items: center;
     overflow: hidden;
   }
@@ -1314,7 +1315,7 @@
 
   .status-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr)) ;
     gap: 1.4rem;
     align-items: start;
   }
@@ -1420,11 +1421,11 @@
 
   /* ── misc ────────────────────────────────────────────────────── */
 
-  /*.split {
+  .split {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1.2rem;
-  }*/
+  }
 
   .zone-result {
     font-size: 0.9rem;
@@ -1503,8 +1504,7 @@
   /* Expanded ke atas: keranjang menjadi panel samping. */
   @media (min-width: 840px) {
     .hero-grid,
-    .status-grid,
-    .split {
+    .status-grid {
       grid-template-columns: minmax(0, 1fr);
     }
     .feature-row {
@@ -1534,7 +1534,7 @@
     .checkout-grid,
     .status-grid,
     .steps,
-    .menu-layout {
+    .menu-layout , .split{
       grid-template-columns: minmax(0, 1fr);
     }
 
