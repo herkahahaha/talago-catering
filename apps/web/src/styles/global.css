@@ -875,7 +875,7 @@
 
   .dish-media {
     position: relative;
-    /*aspect-ratio: 16 / 10;*/
+    aspect-ratio: 16 / 10;
     /*display: grid;*/
     place-items: center;
     overflow: hidden;
