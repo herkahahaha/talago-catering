@@ -64,7 +64,7 @@ const badgeClass = !order
         : 'badge';
 ---
 
-<Layout title={order ? `Pesanan ${order.orderNo} · Sajian Kita` : 'Status pesanan · Sajian Kita'}>
+<Layout title={order ? `Pesanan ${order.orderNo} · Catering Sintang` : 'Status pesanan · Catering Sintang'}>
   <div class="container order-page">
     <header class="order-head">
       <span class="eyebrow">Status pesanan</span>
@@ -212,7 +212,7 @@ const badgeClass = !order
               <>
                 <span class="eyebrow">Pembayaran</span>
                 <h2 class="order-status-title">
-                  {order.status === 'paid'
+                  {['paid', 'in_production', 'out_for_delivery', 'delivered'].includes(order.status)
                     ? 'Lunas'
                     : order.status === 'paid_after_expiry'
                       ? 'Dibayar setelah kedaluwarsa'
