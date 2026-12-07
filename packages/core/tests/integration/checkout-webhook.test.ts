@@ -93,7 +93,7 @@ describe('checkout tamu', () => {
             { menuItemId: ctx.menu.ayam.id, portions: 40 },
             { menuItemId: ctx.menu.nasi.id, portions: 10 },
           ],
-          delivery: { address: { line: 'Jl. Tes No. 1', district: 'Pontianak Kota' } },
+          delivery: { address: { line: 'Jl. Tes No. 1', district: 'Sintang Kota' } },
           paymentMethod: 'qris',
           captchaToken: 'token-captcha-tes',
           consent: true,

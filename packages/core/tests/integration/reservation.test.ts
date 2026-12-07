@@ -74,7 +74,7 @@ async function guestSession(phone: string) {
     name: 'Pelanggan Tes',
     phone,
     consent: true,
-    location: { address: 'Jl. Tes No. 1', district: 'Pontianak Kota' },
+    location: { address: 'Jl. Tes No. 1', district: 'Sintang Kota' },
   });
   const session = await findGuestSession(ctx.db, token);
   if (!session) throw new Error('Sesi tes gagal dibuat');
@@ -93,7 +93,7 @@ async function placeOrder(
         { menuItemId: ctx.menu.ayam.id, portions: 30 },
         { menuItemId: ctx.menu.nasi.id, portions: 20 },
       ],
-      delivery: { address: { line: 'Jl. Tes No. 1', district: 'Pontianak Kota' } },
+      delivery: { address: { line: 'Jl. Tes No. 1', district: 'Sintang Kota' } },
       paymentMethod: 'qris',
       captchaToken: 'token-captcha-tes',
       consent: true,

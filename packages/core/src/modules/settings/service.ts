@@ -34,7 +34,7 @@ export const SETTING_DEFAULTS = {
   'otp.code_ttl_minutes': 5,
   'payment.gateway': 'mock',
   'privacy.consent_version': '2026-10-01',
-  'zone.default_name': 'Pontianak',
+  'zone.default_name': 'Sintang',
   'catalog.days_ahead': 14,
   // Nomor WhatsApp admin untuk notifikasi quotation masuk. Kosong = dimatikan.
   'notifications.admin_whatsapp': '',

@@ -44,7 +44,7 @@ export default function CheckoutFlow(props: Props) {
   const [phone, setPhone] = createSignal('');
   const [email, setEmail] = createSignal('');
   const [line, setLine] = createSignal('');
-  const [district, setDistrict] = createSignal('Pontianak Kota');
+  const [district, setDistrict] = createSignal('Sintang Kota');
   const [windowId, setWindowId] = createSignal('');
   const [method, setMethod] = createSignal<'qris' | 'va'>('qris');
   const [notes, setNotes] = createSignal('');

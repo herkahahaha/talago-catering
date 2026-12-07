@@ -24,7 +24,7 @@ async function newPoOrder() {
       customerPhone: '081234567890',
       items: [{ menuItemId: ctx.menu.ayam.id, portions: 50 }],
       addressLine: 'Ambil di tempat',
-      district: 'Pontianak Kota',
+      district: 'Sintang Kota',
       paymentMethod: 'cash',
     },
     { id: ctx.adminId, label: 'Admin Tes' },
