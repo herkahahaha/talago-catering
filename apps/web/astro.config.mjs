@@ -1,4 +1,5 @@
 import { defineConfig } from 'astro/config';
+import tailwindcss from "@tailwindcss/vite";
 import node from '@astrojs/node';
 import solid from '@astrojs/solid-js';
 
@@ -9,6 +10,7 @@ export default defineConfig({
   server: { port: 4321, host: true },
   devToolbar: { enabled: false },
   vite: {
+    plugins: [tailwindcss()],
     server: {
       allowedHosts: true,
       // Proxy se-origin agar cookie sesi (httpOnly, SameSite=Lax) selalu first-party:

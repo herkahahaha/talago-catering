@@ -44,7 +44,7 @@ export default function CheckoutFlow(props: Props) {
   const [phone, setPhone] = createSignal('');
   const [email, setEmail] = createSignal('');
   const [line, setLine] = createSignal('');
-  const [district, setDistrict] = createSignal('Pontianak Kota');
+  const [district, setDistrict] = createSignal('Sintang Kota');
   const [windowId, setWindowId] = createSignal('');
   const [method, setMethod] = createSignal<'qris' | 'va'>('qris');
   const [notes, setNotes] = createSignal('');
@@ -232,7 +232,7 @@ export default function CheckoutFlow(props: Props) {
                   </span>
                   Identitas
                 </h3>
-                <p class="muted">Kami pakai nomor HP untuk konfirmasi pesanan.</p>
+                <p class="muted">Nomor HP untuk konfirmasi pesanan ya</p>
                 <div class="field-row">
                   <div class="field">
                     <label for="name">Nama lengkap</label>
@@ -280,7 +280,7 @@ export default function CheckoutFlow(props: Props) {
                   </span>
                   Pengantaran
                 </h3>
-                <p class="muted">Area layanan saat ini: Pontianak (ongkir gratis).</p>
+                <p class="muted">Area layanan saat ini: Sintang (ongkir gratis).</p>
                 <div class="field">
                   <label for="line">Alamat lengkap</label>
                   <textarea
@@ -302,7 +302,7 @@ export default function CheckoutFlow(props: Props) {
                       class="input"
                       value={district()}
                       onInput={(event) => setDistrict(event.currentTarget.value)}
-                      placeholder="Pontianak Kota"
+                      placeholder="Sintang Kota"
                     />
                   </div>
                   <div class="field">
@@ -482,24 +482,27 @@ export default function CheckoutFlow(props: Props) {
             </div>
 
             <aside class="card summary-card">
-              <div class="panel" style="border: 0">
-                <div class="badge badge-amber">{formatDate(current().date)}</div>
-                <h3 style="margin-top: 0.7rem">Ringkasan</h3>
-                <Show when={day()}>
+              <div class='panel'>
+                <div class='space-y-2 pb-2' >
+                  <span class="badge badge-amber">{formatDate(current().date)}</span>
+                  <h3>Rekap Pesanan</h3>
+                </div>
+                {/*<Show when={day()}>
                   <p class="tiny" style="margin-top: -0.4rem">
                     Sisa {day()!.remainingRegular} porsi pada tanggal ini
                   </p>
-                </Show>
+                </Show>*/}
                 <For each={current().items}>
                   {(item) => (
                     <div class="cart-item">
                       <span>
-                        {item.name} <span class="tiny">· {item.portions} porsi</span>
+                        {item.name}  <span class="tiny"> · {item.portions} porsi</span>
                       </span>
                       <span>{rp(item.price * item.portions)}</span>
                     </div>
                   )}
                 </For>
+
                 <div class="summary-line" style="margin-top: 0.6rem">
                   <span>Subtotal</span>
                   <span>{rp(subtotal())}</span>

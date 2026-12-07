@@ -102,7 +102,7 @@ async function newOrder(ctx: TestContext, customerPhone = '081234567890') {
       customerPhone,
       items: [{ menuItemId: ctx.menu.ayam.id, portions: 50 }],
       addressLine: 'Ambil di tempat',
-      district: 'Pontianak Kota',
+      district: 'Sintang Kota',
       paymentMethod: 'cash',
     },
     actor(),

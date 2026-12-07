@@ -58,7 +58,7 @@ function NewOrderPage() {
   const [phone, setPhone] = createSignal('');
   const [email, setEmail] = createSignal('');
   const [addressLine, setAddressLine] = createSignal('Ambil di tempat');
-  const [district, setDistrict] = createSignal('Pontianak Kota');
+  const [district, setDistrict] = createSignal('Sintang Kota');
   const [method, setMethod] = createSignal<'cash' | 'qris' | 'va'>('cash');
   const [notes, setNotes] = createSignal('');
   const [rows, setRows] = createSignal<ItemRow[]>([]);

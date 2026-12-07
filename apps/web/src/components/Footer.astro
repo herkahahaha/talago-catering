@@ -1,12 +1,22 @@
 ---
+import { cn } from '../lib/cn';
+
+interface Props {
+  current: string;
+}
+const { current } = Astro.props;
+
 const year = new Date().getFullYear();
 ---
 
 <footer class="site-footer">
   <div class="container footer-grid">
     <div class="footer-brand">
-      <strong>Sajian Kita</strong>
-      <p>Dapur katering di Pontianak. Pesanan reguler minimal 50 porsi, dipesan H-1 sebelum 18.00 WIB.</p>
+      <strong>Catering Sintang</strong>
+      <p>
+        Dapur katering dan nasi kotak digital pertama di Sintang dari RM Talago. Pesanan reguler minimal 50
+        porsi, dipesan H-1 sebelum jam 6 sore.
+      </p>
     </div>
     <div>
       <h4>Layanan katering</h4>
@@ -31,7 +41,59 @@ const year = new Date().getFullYear();
     </div>
   </div>
   <div class="container footer-meta">
-    <span>&copy; {year} Sajian Kita · Pontianak, Kalimantan Barat</span>
-    <span>Harga dalam rupiah · Waktu WIB</span>
+    <span>&copy; {year} · Catering by RM Talago Sintang, Kalimantan Barat</span>
+    <span>
+      made by{' '}
+      <a class="" href="https://github.com/herkahahaha" rel="noopener" target="_blank">
+        laki urang
+      </a>
+    </span>
+  </div>
+
+  <div class={cn('container', 'hidden max-[839px]:grid grid-cols-4 justify-evenly')}>
+    <div class="nav-mobile">
+      <a
+        class="flex flex-col items-center"
+        href="/"
+        aria-label="beranda"
+        aria-current={current === '/' ? 'page' : undefined}
+      >
+        <span class="material-icons">home</span>
+        Beranda
+      </a>
+    </div>
+    <div class="nav-mobile">
+      <a
+        class="flex flex-col items-center"
+        href="/menu"
+        aria-label="menu"
+        aria-current={current === '/menu' ? 'page' : undefined}
+      >
+        <span class="material-icons">menu_book</span>
+        Menu
+      </a>
+    </div>
+    <div class="nav-mobile">
+      <a
+        class="flex flex-col items-center"
+        href="/pesanan"
+        aria-label="check order"
+        aria-current={current === '/pesanan' ? 'page' : undefined}
+      >
+        <span class="material-icons">manage_search</span>
+        Cek Order
+      </a>
+    </div>
+    <div class="nav-mobile">
+      <a
+        class="flex flex-col items-center"
+        href="/quote"
+        aria-label="pesanan besar"
+        aria-current={current === '/quote' ? 'page' : undefined}
+      >
+        <span class="material-icons">receipt_long</span>
+        Pre Order
+      </a>
+    </div>
   </div>
 </footer>

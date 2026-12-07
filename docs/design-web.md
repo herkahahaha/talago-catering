@@ -190,6 +190,48 @@ front-matter di atas belum disinkronkan dan akan dirapikan pada siklus berikutny
 - **Bentuk**: kartu 24px, field 12px, tombol dan chip pil. Efek tiket miring pada beranda dihapus.
 - **Aturan perubahan**: restyle tidak boleh mengubah rute, handler island, nama field form, atau panggilan API.
 
+## Revamp 2026-12 — mobile bergaya aplikasi & PWA (berlaku untuk `apps/web`, status: diusulkan)
+
+Keputusan arah ada di [ADR 0006](adr/0006-storefront-pwa-ui-mobile.md). Bagian ini mencatat aturan UI mobile
+yang diambil dari tangkapan layar commit `64c875a` (branch `fe/revamp-web-ui`). Aturan di Revamp 2026-11 tetap
+berlaku untuk hal yang tidak disebut di sini.
+
+- **Navigasi bawah (compact dan medium, < 840px)**: bar kapsul melayang, empat tab tetap dalam urutan
+  Beranda, Menu, Cek Order, Pre Order. Ikon Material Symbols di atas label. Tab aktif berwarna merah-cokelat
+  (`primary`); tab tidak aktif berwarna ink. Bar memakai efek kaca buram (`backdrop-filter`) dengan latar
+  sedikit transparan. Konten halaman diberi padding bawah agar tidak tertutup bar. Di atas 840px navigasi
+  kembali ke header dan footer.
+- **Hero beranda (mobile)**: eyebrow huruf kapital berjarak lebar, judul terpusat bobot 800, sub-judul
+  satu kalimat, satu CTA pil. Foto utama 16:10 dengan sudut 24px dan atribusi foto kecil di pojok kiri bawah.
+- **Kartu hidangan (mobile)**: susunan horizontal. Gambar 1:1 di kiri, nama dan deskripsi (dua baris terpotong
+  dengan elipsis) di kanan, lalu harga dan pengendali porsi `- n +` di baris bawah. Pengendali porsi memakai
+  pil dengan tombol bulat 36px.
+- **Keranjang mobile (fixed summary card)**: kartu ringkasan dengan `position: fixed` yang tetap di bagian
+  bawah viewport (tidak ikut scroll), di atas bar navigasi bawah (`bottom: 6.5rem`). Ini menggantikan
+  "Floating Mobile Cart Bar" dari Revamp 2026-11 untuk viewport < 840px. Di atas 840px keranjang kembali
+  menjadi panel samping.
+  - **Ringkas**: daftar item dan judul "Keranjang pesanan" disembunyikan di mobile. Tinggi kartu sekitar 150px.
+  - **Progres minimal**: bilah tipis di atas ringkasan menunjukkan porsi terhadap minimal pesanan
+    (`role="progressbar"`, warna isi `#f58a2e`, track `#f3dccd`).
+  - **Status** (teks kecil di bawah jumlah porsi), dibaca dari `cartStatus` di `MenuBrowser.tsx`:
+    - 0 porsi: "Pilih porsi dulu. Minimal N porsi per pesanan."
+    - di bawah minimal: "Tambah N porsi lagi untuk bisa checkout."
+    - di atas maksimal: "Kurangi N porsi. Maksimal N porsi per order."
+    - memenuhi syarat: "Siap checkout untuk <tanggal>"
+  - **Tombol "Lanjut checkout"**: hanya aktif bila porsi berada di antara minimal dan maksimal. Sebelum itu
+    tombol dirender sebagai `<button disabled>` dengan opasitas 45% dan `cursor: not-allowed`.
+  - **Ruang bawah halaman**: halaman dengan kartu keranjang (`main:has(.cart-bar)`) diberi `padding-bottom: 14rem`
+    agar item terakhir bisa di-scroll di atas kartu dan navigasi.
+  - Kartu tidak dirender di akhir daftar menu.
+- **Footer desktop vs navigasi mobile**: navigasi bawah (`.grid-cols-4` di `Footer.astro`) memakai utility
+  `hidden max-[839px]:grid`, sehingga hanya tampil di bawah 840px. Footer desktop tidak tampil di mobile.
+- **Pre Order dan pesanan (mobile)**: kartu satu kolom, judul seksi bobot 700, label kecil huruf kapital
+  berwarna cokelat, jarak antar-kartu 16px. Tombol bantuan berupa tombol garis pil "Hubungi dapur via WhatsApp".
+- **Catatan informasi**: kotak "Yang perlu Anda tahu" memakai latar krem-merah muda (`#fbeee6`) dengan
+  border tipis. Setiap butir ditulis sebagai kalimat pendek, satu per baris.
+- **Aset contoh**: tangkapan layar hanya boleh memuat data contoh. Sebelum dipertahankan di repo publik,
+  hapus nomor telepon, alamat, dan harga atau porsi yang tampak nyata (lihat ADR 0006 §5).
+
 ## Brand & Style
 
 The design system embodies an artisan culinary storefront tailored for communal catering, family feasts, and celebration orders. Rooted in west sumatera culinary craft, hospitality, and tactile food aesthetics, the interface communicates heritage, generosity, and meticulous care. 
@@ -228,7 +270,7 @@ The type system blends the traditional hospitality feel of high-contrast display
 The layout is built upon an 8-point base grid (with a 4-point micro-step for compact metadata, pills, and input padding), bound to Material Design 3 window size classes.
 
 ### Window Size Classes & Breakpoints
-- **Compact (< 600px)**: 4-column layout. Single column dish layouts. Sticky bottom cart bar takes precedence. Gutter is `1rem`, page margins are `1rem` to `1.25rem`.
+- **Compact (< 600px)**: 4-column layout. Single column dish layouts. The fixed bottom cart card takes precedence (see Revamp 2026-12). Gutter is `1rem`, page margins are `1rem` to `1.25rem`.
 - **Medium (600px - 840px)**: 8-column layout. 2-column menu grids. Gutter scales to `1.5rem`.
 - **Expanded (840px - 1200px)**: 12-column layout. Dedicated side checkout summary (`1.4fr` vs `0.85fr`). Gutter scales to `2rem`.
 - **Large (> 1200px)**: 12-column layout with max-width constrained to `1120px` centered on canvas. 3 to 4-column menu offerings.

@@ -30,7 +30,7 @@ describe('order manual/PO dari admin', () => {
         customerPhone: '081234560032',
         items: [{ menuItemId: ctx.menu.ayam.id, portions: 300 }],
         addressLine: 'Ambil di tempat',
-        district: 'Pontianak Kota',
+        district: 'Sintang Kota',
         paymentMethod: 'qris',
       },
       { id: ctx.adminId, label: 'Admin Test' },
