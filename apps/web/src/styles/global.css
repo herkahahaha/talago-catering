@@ -64,7 +64,7 @@
   :root {
     --ink: #2b1a11;
     --ink-soft: #5a4538;
-    --ink-muted: #7a6353;
+    --ink-muted: #302E2C;
     --cream: #fff7f2;
     --cream-deep: #fdeadf;
     --surface: #fffdfb;
@@ -75,8 +75,8 @@
     --sage-deep: #6b2f0c;
     --border: #f3dccd;
     --border-strong: #e6c7b2;
-    --danger: #a63f35;
-    --danger-deep: #a51c30;
+    --danger: #B52C1F;
+    --danger-deep: #922920;
     --danger-soft: #fbeae7;
     --ok: #2c6e49;
     --ok-deep: #588157;
@@ -106,7 +106,7 @@
     /*background:
       radial-gradient(1100px 480px at 90% -12%, #ffe3cf 0%, transparent 60%),
       radial-gradient(900px 420px at -10% 4%, #fff0e4 0%, transparent 55%), var(--cream);*/
-    color: var(--ink);
+    color: var(--ink-muted) !important;
     line-height: 1.55;
     font-size: 16px;
     min-height: 100vh;
@@ -272,14 +272,15 @@
     gap: 0.2rem;
     padding: 0.25rem;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--cream-deep) 70%, transparent);
+    background: color-mix(in srgb, var(--danger) 100%, transparent);
+    /*background: color-mix(in srgb, var(--cream-deep) 70%, transparent);*/
     font-size: 0.88rem;
     font-weight: 600;
   }
 
   .nav a {
     text-decoration: none;
-    color: var(--ink-soft);
+    color: var(--cream) !important;
     padding: 0.5rem 0.95rem;
     border-radius: 999px;
     transition:
@@ -288,13 +289,13 @@
   }
 
   .nav a:hover {
-    color: var(--ink);
+    color: var(--ink) !important;
     background: color-mix(in srgb, var(--surface) 80%, transparent);
   }
 
   .nav a[aria-current='page'] {
-    color: var(--on-primary) !important;
-    background: var(--primary);
+    color: var(--ink-muted) !important;
+    background: var(--danger-soft);
   }
 
   .btn {

@@ -17,10 +17,10 @@ const { current } = Astro.props;
       </span>
     </a>
     <nav class="nav" aria-label="Navigasi utama">
-      <!-- <a href="/menu" aria-current={current === '/menu' ? 'page' : undefined}>
-        Menu Nasi Kotak
-      </a> -->
-      <a href="/pesanan" aria-current={current === '/pesanan' ? 'page' : undefined}>
+      <a href="/about" aria-current={current === '/about' ? 'page' : undefined}>
+        Tentang Kami
+      </a>
+      <a href="/orders" aria-current={current === '/orders' ? 'page' : undefined}>
         Cek Pesanan
       </a>
       <!-- <a href="/#cara-pesan">Cara pesan</a> -->
@@ -29,7 +29,7 @@ const { current } = Astro.props;
       </a>
       <!-- <a href="/#area">Area antar</a> -->
     </nav>
-    <a class="btn btn-primary btn-sm" href="/menu">
+    <a class="btn btn-crimson btn-sm" href="/menu">
       Pesan sekarang
     </a>
   </div>
