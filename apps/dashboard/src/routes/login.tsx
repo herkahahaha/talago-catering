@@ -54,7 +54,7 @@ function LoginPage() {
           SK
         </span>
         <div class="space-y-1">
-          <h1 class="text-xl font-semibold tracking-tight">Masuk ke Sajian Kita</h1>
+          <h1 class="text-xl font-semibold tracking-tight">Masuk ke Catering Talago Sintang</h1>
           <p class="text-muted-foreground text-sm">
             Dashboard internal dapur, kurir, dan admin. Akses dibatasi per peran.
           </p>

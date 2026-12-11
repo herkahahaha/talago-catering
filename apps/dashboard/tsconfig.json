@@ -6,7 +6,7 @@
     "jsxImportSource": "solid-js",
     "lib": ["DOM", "DOM.Iterable", "ES2023"],
     "types": ["node", "vite/client"],
-    "baseUrl": ".",
+    // "baseUrl": ".",
     "paths": {
       "~/*": ["./src/*"]
     }

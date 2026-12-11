@@ -19,7 +19,7 @@ export const Route = createRootRoute({
     meta: [
       { charset: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'Dapur · Sajian Kita' },
+      { title: 'Dapur · Catering Talago Sintang' },
       { name: 'robots', content: 'noindex, nofollow' },
     ],
   }),

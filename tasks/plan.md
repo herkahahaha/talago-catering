@@ -1,7 +1,6 @@
 # Implementation Plan: Menutup Loop Quotation → PO
 
-Source spec: `docs/ideas/go-live-prioritas-pasar-grosir-anonim.md` (item MVP "quotation →
-konversi ke PO di dashboard"), `docs/prd-mapping.md` §7 & §13, ADR 0001 D1.
+Source spec: `docs/prd-mapping.md` §7 & §13, ADR 0001 D1.
 
 ## Overview
 

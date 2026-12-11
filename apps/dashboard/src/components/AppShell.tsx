@@ -110,7 +110,7 @@ export function AppShell(props: {
             SK
           </span>
           <span class="flex flex-col leading-tight">
-            <span class="text-sm font-semibold tracking-tight">Sajian Kita</span>
+            <span class="text-sm font-semibold tracking-tight">Catering Talago Sintang</span>
             <span class="text-muted-foreground text-xs">Dapur &amp; operasional</span>
           </span>
         </Link>

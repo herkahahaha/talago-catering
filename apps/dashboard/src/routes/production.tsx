@@ -114,7 +114,7 @@ function ProductionPage() {
               <div class="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
                 <div class="flex flex-col gap-1">
                   <span class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                    Sajian Kita · Pontianak
+                    Catering Talago Sintang
                   </span>
                   <h2 class="text-xl font-semibold tracking-tight">Lembar kerja dapur</h2>
                   <p class="text-muted-foreground flex items-center gap-1.5 text-sm">

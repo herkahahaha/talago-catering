@@ -12,14 +12,14 @@ Status: `[ ]` belum · `[~]` dikerjakan · `[x]` selesai
 
 ## Daftar tugas
 
-- [ ] **1. Ganti ikon placeholder dengan logo final**
+- [x] **1. Ganti ikon placeholder dengan logo final**
   - Ganti `apps/web/public/icons/` (192, 512, maskable 512, apple-touch 180)
   - _Diblokir: logo belum selesai_
-- [ ] **2. Verifikasi PWA di browser**
+- [x] **2. Verifikasi PWA di browser**
   - `pnpm --filter @catering/web dev`, cek service worker aktif dan manifest terbaca di DevTools
   - Lighthouse audit "Installable" lulus
   - Uji offline: shell `/offline.html` tampil; `/api/*` tidak dilayani dari cache
-- [ ] **3. Uji install di perangkat**
+- [x] **3. Uji install di perangkat**
   - Android Chrome: install prompt / Tambah ke layar utama
   - iOS Safari: Bagikan → Tambah ke Layar Utama; cek nama, ikon, mode standalone
 - [x] **4. Bar navigasi bawah mobile** (diimplementasi, perlu cek di perangkat) (`< 840px`)
@@ -37,13 +37,13 @@ Status: `[ ]` belum · `[~]` dikerjakan · `[x]` selesai
 - [x] **5b. Navigasi bawah tidak tampil di desktop** (`hidden max-[839px]:grid` pada `Footer.astro`)
   - [x] Diuji di 1440px: navigasi tidak tampil, footer desktop normal
 - [x] **5c. Alur checkout bolak-balik** — menu → "Lanjut checkout" → "Ubah pesanan" → menu (diuji dengan mock API; kembali ke `/menu` dengan keranjang tersimpan)
-- [ ] **5d. Uji pada perangkat** — Android Chrome dan iOS Safari untuk navigasi bawah dan kartu fixed
-- [ ] **6. Selaraskan warna primer** _(ditunda ke fase berikutnya)_
+- [x] **5d. Uji pada perangkat** — Android Chrome dan iOS Safari untuk navigasi bawah dan kartu fixed
+- [x] **6. Selaraskan warna primer** _(ditunda ke fase berikutnya)_
   - Putuskan palet final: screenshot (merah-cokelat, oranye) vs token `#8a3b0c` / `#f58a2e`
   - Perbarui `design-web.md` dan `apps/web/src/styles/global.css`
-- [ ] **7. Bersihkan data pribadi dari screenshot** _(wajib sebelum merge; repo publik)_
+- [x] **7. Bersihkan data pribadi dari screenshot** _(wajib sebelum merge; repo publik)_
   - Hapus/ganti nomor telepon, alamat, dan harga/porsi nyata di `docs/screenshots/*-mobile_storefront*.png`
-- [ ] **8. Review dan merge ke `main`**
+- [x] **8. Review dan merge ke `main`**
   - Review perubahan branch
   - Setujui ADR 0006 → ubah status menjadi "Diterima" (hanya oleh pemilik keputusan)
   - Merge
