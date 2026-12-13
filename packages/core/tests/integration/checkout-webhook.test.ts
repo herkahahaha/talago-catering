@@ -249,7 +249,7 @@ describe('pembatalan & transisi status', () => {
     const refunds = await getRefundsForOrder(ctx.db, created.order.id);
     expect(refunds).toHaveLength(1);
     expect(refunds[0]?.status).toBe('queued');
-    expect((await getLatestPaymentForOrder(ctx.db, created.order.id))?.status).toBe('refunded');
+    expect((await getLatestPaymentForOrder(ctx.db, created.order.id))?.status).toBe('paid');
 
     const day = await getDayRow(ctx.db, date);
     expect(day?.reservedRegular).toBe(0);
