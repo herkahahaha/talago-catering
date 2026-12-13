@@ -12,6 +12,7 @@ import {
   getRefundsForOrder,
   handlePaymentWebhook,
   listPaymentsForOrder,
+  reconcileCompletedRefunds,
   resumePendingCharges,
   retryOrderPayment,
   signWebhookPayload,
@@ -260,6 +261,61 @@ describe('konsistensi cancel order dan payment', () => {
         byAdmin: true,
       }),
     ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+  });
+});
+
+describe('payment/refund reconciliation worker', () => {
+  it('sinkronkan payment menjadi refunded jika proses sebelumnya berhenti setelah refund completed', async () => {
+    const created = await newQrisOrder('081234560501');
+    const payment = await getLatestPaymentForOrder(ctx.db, created.order.id);
+    await settle(payment!.gatewayRef, payment!.amount);
+
+    await cancelOrder(ctx.db, {
+      orderId: created.order.id,
+      actor: { type: 'staff', id: ctx.adminId, label: 'Admin Tes' },
+      reason: 'Refund reconciliation test',
+      byAdmin: true,
+    });
+
+    const [refund] = await getRefundsForOrder(ctx.db, created.order.id);
+    expect(refund!.status).toBe('queued');
+
+    // Simulasikan crash setelah refund tersimpan completed, sebelum payment di-update.
+    await ctx.db.execute(
+      sql`UPDATE refunds SET status = 'completed', completed_at = now() WHERE id = ${refund!.id}`,
+    );
+
+    const firstRun = await reconcileCompletedRefunds(ctx.db);
+    expect(firstRun.scannedCompleted).toBe(1);
+    expect(firstRun.synchronizedPayments).toBe(1);
+    expect((await listPaymentsForOrder(ctx.db, created.order.id))[0]!.status).toBe('refunded');
+
+    const secondRun = await reconcileCompletedRefunds(ctx.db);
+    expect(secondRun.scannedCompleted).toBe(1);
+    expect(secondRun.synchronizedPayments).toBe(0);
+  });
+
+  it('tidak menyelesaikan refund queued secara otomatis dan melaporkan yang menunggu manual', async () => {
+    const created = await newQrisOrder('081234560502');
+    const payment = await getLatestPaymentForOrder(ctx.db, created.order.id);
+    await settle(payment!.gatewayRef, payment!.amount);
+
+    await cancelOrder(ctx.db, {
+      orderId: created.order.id,
+      actor: { type: 'staff', id: ctx.adminId, label: 'Admin Tes' },
+      reason: 'Manual refund remains queued',
+      byAdmin: true,
+    });
+
+    const [refund] = await getRefundsForOrder(ctx.db, created.order.id);
+    await ctx.db.execute(
+      sql`UPDATE refunds SET created_at = now() - interval '2 days' WHERE id = ${refund!.id}`,
+    );
+
+    const summary = await reconcileCompletedRefunds(ctx.db, { manualReviewAfterMs: 24 * 60 * 60_000 });
+    expect(summary.queuedAwaitingManualAction).toBeGreaterThanOrEqual(1);
+    expect((await getRefundsForOrder(ctx.db, created.order.id))[0]!.status).toBe('queued');
+    expect((await listPaymentsForOrder(ctx.db, created.order.id))[0]!.status).toBe('paid');
   });
 });
 

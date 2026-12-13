@@ -115,6 +115,15 @@ lease, sehingga dispatch bersamaan hanya memanggil provider sekali. Provider tan
 idempotensi tidak di-retry otomatis setelah outcome tidak diketahui; baris ditandai untuk
 rekonsiliasi manual.
 
+Worker `ROLE=worker` menjalankan rekonsiliasi charge setiap menit melalui pg-boss:
+`resumePendingCharges()` mengambil outbox `pending/dispatching` yang sudah melewati lease,
+kemudian melanjutkan dispatch dengan idempotency key yang sama jika provider mendukungnya.
+Refund direkonsiliasi setiap lima menit: refund `completed` yang payment-nya masih
+`paid/partially_refunded` akan menyinkronkan payment menjadi `refunded` dalam transaksi
+dan menulis audit. Refund `queued` tidak pernah diselesaikan otomatis karena pengembalian
+dana tetap dikonfirmasi manual; worker hanya menghitung yang menunggu lebih dari 24 jam
+agar kondisi tersebut terlihat di log operasional.
+
 Hold 10 menit dihitung dari `hold_expires_at`. Tidak ada job yang wajib berjalan agar kapasitas
 benar: setiap reservasi baru membersihkan hold kedaluwarsa tanggal tersebut lebih dulu.
 

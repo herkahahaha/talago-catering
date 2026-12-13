@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
 import type { RefundDto } from '@catering/contracts';
 import { refunds } from './schema';
 import type { Executor } from '../../db/client';
@@ -75,6 +75,63 @@ export async function createRefund(exec: Executor, input: CreateRefundInput): Pr
   });
 
   return row;
+}
+
+export interface RefundReconciliationSummary {
+  scannedCompleted: number;
+  synchronizedPayments: number;
+  queuedAwaitingManualAction: number;
+}
+
+/**
+ * Memperbaiki payment yang belum tersinkron setelah refund selesai.
+ *
+ * Refund berstatus queued tetap menjadi pekerjaan manual: worker hanya
+ * menghitung refund queued yang sudah melewati ambang umur agar bisa
+ * dimonitor, tidak pernah menganggapnya selesai atau mengubah payment.
+ */
+export async function reconcileCompletedRefunds(
+  exec: Executor,
+  options: { limit?: number; manualReviewAfterMs?: number } = {},
+): Promise<RefundReconciliationSummary> {
+  const limit = options.limit ?? 50;
+  const manualReviewCutoff = new Date(Date.now() - (options.manualReviewAfterMs ?? 24 * 60 * 60_000));
+
+  const completedRows = await exec
+    .select({ id: refunds.id, paymentId: refunds.paymentId })
+    .from(refunds)
+    .where(eq(refunds.status, 'completed'))
+    .orderBy(asc(refunds.completedAt))
+    .limit(limit);
+
+  let synchronizedPayments = 0;
+  for (const refund of completedRows) {
+    const synchronized = await exec.transaction(async (tx) => {
+      const updated = await markPaymentStatus(tx, refund.paymentId, 'refunded');
+      if (updated) {
+        await recordAudit(tx, {
+          actor: { type: 'system', label: 'refund-reconciliation' },
+          entity: 'refund',
+          entityId: refund.id,
+          action: 'refund_payment_reconciled',
+          after: { paymentId: refund.paymentId, paymentStatus: 'refunded' },
+        });
+      }
+      return updated;
+    });
+    if (synchronized) synchronizedPayments += 1;
+  }
+
+  const [queuedResult] = await exec
+    .select({ value: count() })
+    .from(refunds)
+    .where(and(eq(refunds.status, 'queued'), lt(refunds.createdAt, manualReviewCutoff)));
+
+  return {
+    scannedCompleted: completedRows.length,
+    synchronizedPayments,
+    queuedAwaitingManualAction: Number(queuedResult?.value ?? 0),
+  };
 }
 
 export async function listRefunds(

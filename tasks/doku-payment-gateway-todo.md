@@ -156,7 +156,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Pembatalan provider dipindahkan setelah commit transaksi order; invoice hanya ditandai expired setelah provider mengonfirmasi.
 - [x] Countdown invoice ditampilkan untuk payment pending, tidak hanya simulasi mock.
 - [x] Pindahkan charge creation ke pola saga/outbox dengan provider idempotency key.
-- [ ] Tambahkan worker rekonsiliasi untuk payment/refund yang tertinggal akibat kegagalan proses.
+- [x] Tambahkan worker rekonsiliasi untuk payment/refund yang tertinggal akibat kegagalan proses.
 
 ### Catatan implementasi (2026-12-13)
 
@@ -177,3 +177,11 @@ Webhook single-flight:
 - `markWebhookProcessed()` hanya berlaku untuk pemegang lease; `releaseWebhookClaim()` melepas lease saat pemrosesan gagal.
 - Test: lease aktif menolak pemrosesan ganda, lease kedaluwarsa dapat dilanjutkan, dan dua retry bersamaan hanya menghasilkan satu efek/refund.
 - Keputusan arsitektur: [`docs/adr/0009-payment-charge-outbox-dan-webhook-lease.md`](../docs/adr/0009-payment-charge-outbox-dan-webhook-lease.md).
+
+
+Worker rekonsiliasi (pg-boss, zona waktu Asia/Jakarta):
+
+- Queue `payment-reconciliation` berjalan setiap menit dan memanggil `resumePendingCharges()` (maks. 20 outbox per siklus).
+- Queue `refund-reconciliation` berjalan setiap lima menit; refund `completed` yang payment-nya belum `refunded` diperbaiki secara idempoten dan diaudit.
+- Refund `queued` tidak pernah auto-complete. Refund yang menunggu lebih dari 24 jam dihitung dan ditampilkan di log agar tetap menjadi tindak lanjut manual.
+- Test integrasi mensimulasikan crash di antara penyimpanan status refund dan sinkronisasi payment, serta memastikan refund queued tidak disentuh.
