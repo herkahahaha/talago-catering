@@ -48,7 +48,7 @@ const envSchema = z.object({
   SESSION_SECRET: z.string().min(16).default('dev-session-secret-change-me-please-32b'),
   CAPTCHA_SECRET: z.string().min(16).default('dev-captcha-secret-change-me-32b'),
   CAPTCHA_PROVIDER: z.enum(['challenge', 'turnstile']).default('challenge'),
-  PAYMENT_GATEWAY: z.enum(['mock', 'midtrans', 'xendit']).default('mock'),
+  PAYMENT_GATEWAY: z.enum(['mock', 'midtrans', 'xendit', 'doku']).default('mock'),
   PAYMENT_WEBHOOK_SECRET: z.string().min(8).default('dev-webhook-secret'),
   ADMIN_EMAIL: z.string().default('admin@catering.local'),
   ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
