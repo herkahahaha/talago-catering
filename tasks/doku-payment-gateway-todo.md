@@ -8,7 +8,16 @@ Branch: `feat/doku-payment-gateway`
 
 ---
 
-## Task 0 — Review keputusan dan validasi dokumentasi
+## Task 0 — Refactor gateway boundary dan review dokumentasi
+
+- [x] Pisahkan kontrak gateway ke `gateways/types.ts`.
+- [x] Pindahkan mock adapter ke `gateways/mock/index.ts`.
+- [x] Tambahkan boundary adapter Xendit, Midtrans, dan DOKU.
+- [x] Tambahkan policy layer untuk capability provider.
+- [x] Hapus scaffold DOKU lama yang berisi asumsi endpoint/signature.
+- [ ] Jalankan lint/typecheck/test untuk memvalidasi refactor.
+
+
 
 - [ ] Review ADR 0007; konfirmasi keputusan terbuka sebelum mengunci kontrak.
 - [ ] Konfirmasi produk API DOKU yang digunakan (SNAP/legacy) untuk masing-masing channel.
@@ -34,7 +43,8 @@ Branch: `feat/doku-payment-gateway`
 - [ ] Tambahkan DOKU env config (base URL sandbox/prod, client ID/secret, private key, merchant/channel IDs sesuai kebutuhan aktual).
 - [ ] Validasi konfigurasi DOKU hanya saat provider DOKU dipilih.
 - [ ] Tambahkan migration baru jika perubahan enum/schema DB diperlukan.
-- [ ] Tambahkan factory provider `doku`, tetap pertahankan `mock` sebagai default.
+- [ ] Implementasikan provider registry/factory setelah adapter provider siap; pertahankan `mock` sebagai default.
+- [ ] Implementasikan policy layer untuk aturan domain/regulasi terpisah dari provider capabilities.
 - [ ] Pastikan payment retry mempertahankan pilihan channel atau meminta pilihan baru secara eksplisit.
 
 **Acceptance criteria**
