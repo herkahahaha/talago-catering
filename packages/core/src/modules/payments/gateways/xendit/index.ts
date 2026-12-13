@@ -1,4 +1,4 @@
-import { AppError } from '../../../lib/ids';
+import { AppError } from '../../../../lib/ids';
 import type { PaymentGateway, ChargeInput, ChargeResult } from '../types';
 
 /** Adapter boundary only. Implement after merchant KYC and channel/API version confirmation. */
