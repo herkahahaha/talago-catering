@@ -5,7 +5,7 @@ import { payments, webhookEvents } from './schema';
 import type { Executor } from '../../db/client';
 import { AppError, randomToken } from '../../lib/ids';
 import { getEnv } from '../../env';
-import type { ChargeInput, ChargeResult, PaymentGateway } from './gateways/types';
+import type { PaymentGateway } from './gateways/types';
 import { MockPaymentGateway } from './gateways/mock';
 import { assertPaymentMethodAllowed } from './policy';
 /** Bentuk minimal order yang dibutuhkan modul payment (tanpa impor modul order). */
