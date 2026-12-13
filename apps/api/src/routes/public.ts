@@ -262,6 +262,13 @@ export function publicRoutes(): Hono<AppEnv> {
     const rawBody = await c.req.text();
     const signature = c.req.header('x-payment-signature') ?? null;
     const result = await handlePaymentWebhook(c.get('db'), { rawBody, signature });
+    if (result.outcome === 'in_progress') {
+      // Balasan non-2xx agar provider mengirim ulang; event sedang dipegang
+      // proses lain dan tidak boleh diproses paralel.
+      throw new AppError('INVALID_STATE', 'Event webhook sedang diproses.', {
+        hint: 'Kirim ulang notifikasi beberapa saat lagi.',
+      });
+    }
     return ok(c, { received: true, outcome: result.outcome });
   });
 

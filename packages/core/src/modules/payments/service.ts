@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { PaymentDto, PaymentInstructionsDto, PaymentMethod } from '@catering/contracts';
-import { payments, webhookEvents } from './schema';
+import { paymentChargeOutbox, payments, webhookEvents } from './schema';
 import type { Executor } from '../../db/client';
 import { AppError, randomToken } from '../../lib/ids';
 import { getEnv } from '../../env';
@@ -118,7 +118,10 @@ async function closePendingAttempt(
 ): Promise<boolean> {
   if (attempt.status !== 'pending') return true;
 
-  const shouldCancelProvider = options.providerCancel ?? true;
+  // Charge yang belum dikonfirmasi provider tidak punya reference nyata untuk
+  // dibatalkan. Cukup tandai outbox-nya berhenti agar tidak didispatch ulang.
+  const providerChargeExists = attempt.chargeState === 'created';
+  const shouldCancelProvider = providerChargeExists && (options.providerCancel ?? true);
   let providerCancelConfirmed = false;
   if (shouldCancelProvider && paymentGateway.cancelCharge) {
     let cancelled = false;
@@ -141,12 +144,16 @@ async function closePendingAttempt(
         hint: 'Coba lagi setelah tagihan lama kedaluwarsa.',
       });
     }
-  } else if (options.requireProviderCancel) {
+  } else if (providerChargeExists && options.requireProviderCancel) {
     throw new AppError(
       'INVALID_STATE',
       `Gateway "${paymentGateway.name}" tidak bisa membatalkan tagihan lama yang masih aktif.`,
       { hint: 'Tunggu tagihan lama kedaluwarsa sebelum membuat metode pembayaran baru.' },
     );
+  }
+
+  if (!providerChargeExists) {
+    await stopChargeDispatch(exec, attempt.id, 'attempt_closed_before_dispatch');
   }
 
   const closed = await exec
@@ -167,6 +174,267 @@ async function closePendingAttempt(
   return true;
 }
 
+/** Lease dispatch provider; dipakai untuk mengambil alih outbox yang macet. */
+const CHARGE_DISPATCH_LEASE_MS = 120_000;
+const CHARGE_DISPATCH_WAIT_MS = 5_000;
+const CHARGE_DISPATCH_POLL_MS = 50;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Pesan error yang aman untuk disimpan/ditampilkan. Pesan `AppError` sudah
+ * dikurasi; error mentah provider bisa memuat detail request/credential.
+ */
+function safeChargeErrorMessage(error: unknown): string {
+  if (error instanceof AppError) return error.message;
+  return 'Gateway gagal membuat tagihan.';
+}
+
+/** Hentikan dispatch yang belum/tidak lagi boleh dilanjutkan. */
+async function stopChargeDispatch(exec: Executor, paymentId: string, reason: string): Promise<void> {
+  await exec
+    .update(paymentChargeOutbox)
+    .set({ status: 'failed', lockedAt: null, lastError: reason, updatedAt: new Date() })
+    .where(
+      and(
+        eq(paymentChargeOutbox.paymentId, paymentId),
+        inArray(paymentChargeOutbox.status, ['pending', 'dispatching']),
+      ),
+    );
+}
+
+export interface ChargeDispatchResult {
+  outcome: 'dispatched' | 'failed' | 'in_progress';
+  payment: PaymentRow | null;
+  errorMessage?: string;
+}
+
+async function performCharge(
+  exec: Executor,
+  payment: PaymentRow,
+  outbox: typeof paymentChargeOutbox.$inferSelect,
+  paymentGateway: PaymentGateway,
+): Promise<ChargeDispatchResult> {
+  let charge;
+  try {
+    charge = await paymentGateway.createCharge({
+      orderId: outbox.orderId,
+      orderNo: outbox.orderNo,
+      amount: outbox.amount,
+      method: outbox.method,
+      expiresAt: outbox.expiresAt,
+      customerName: outbox.customerName,
+      idempotencyKey: outbox.idempotencyKey,
+    });
+  } catch (error) {
+    const message = safeChargeErrorMessage(error);
+    await exec.transaction(async (tx) => {
+      await tx
+        .update(payments)
+        .set({ status: 'failed', chargeState: 'failed', updatedAt: new Date() })
+        .where(and(eq(payments.id, payment.id), eq(payments.chargeState, 'pending')));
+      await tx
+        .update(paymentChargeOutbox)
+        .set({ status: 'failed', lockedAt: null, lastError: message, updatedAt: new Date() })
+        .where(eq(paymentChargeOutbox.id, outbox.id));
+      await recordAudit(tx, {
+        actor: { type: 'system', label: 'payment-lifecycle' },
+        entity: 'payment',
+        entityId: payment.id,
+        action: 'payment_charge_failed',
+        after: { orderNo: outbox.orderNo, method: outbox.method, amount: outbox.amount, message },
+      });
+    });
+    const [failed] = await exec.select().from(payments).where(eq(payments.id, payment.id)).limit(1);
+    return { outcome: 'failed', payment: failed ?? null, errorMessage: message };
+  }
+
+  // Provider sudah mengonfirmasi (atau mengembalikan charge yang sama untuk
+  // idempotency key ini). Baru setelah itu reference disimpan.
+  const saved = await exec.transaction(async (tx) => {
+    const [row] = await tx
+      .update(payments)
+      .set({
+        gatewayRef: charge.gatewayRef,
+        reference: charge.reference,
+        instructions: charge.instructions,
+        payload: charge.payload,
+        expiresAt: charge.expiresAt,
+        chargeState: 'created',
+        updatedAt: new Date(),
+      })
+      .where(and(eq(payments.id, payment.id), eq(payments.chargeState, 'pending')))
+      .returning();
+    await tx
+      .update(paymentChargeOutbox)
+      .set({ status: 'dispatched', lockedAt: null, lastError: null, updatedAt: new Date() })
+      .where(eq(paymentChargeOutbox.id, outbox.id));
+    if (row) {
+      await recordAudit(tx, {
+        actor: { type: 'system', label: 'payment-lifecycle' },
+        entity: 'payment',
+        entityId: row.id,
+        action: 'payment_charge_created',
+        after: {
+          orderNo: outbox.orderNo,
+          gatewayRef: row.gatewayRef,
+          method: row.method,
+          amount: row.amount,
+          idempotencyKey: outbox.idempotencyKey,
+        },
+      });
+    }
+    return row ?? null;
+  });
+
+  if (saved) return { outcome: 'dispatched', payment: saved };
+
+  const [latest] = await exec.select().from(payments).where(eq(payments.id, payment.id)).limit(1);
+  if (latest?.chargeState === 'created') return { outcome: 'dispatched', payment: latest };
+  return {
+    outcome: 'failed',
+    payment: latest ?? null,
+    errorMessage: 'Tagihan provider tidak bisa disimpan. Coba lagi atau hubungi admin.',
+  };
+}
+
+/**
+ * Menjalankan permintaan charge untuk satu baris payment di luar transaksi
+ * pembuatan order.
+ *
+ * Single-flight: hanya pemegang klaim outbox yang memanggil provider. Proses
+ * lain menunggu hasilnya sebentar, lalu membaca state terbaru. Outbox yang
+ * macet boleh diambil alih setelah lease habis hanya jika provider mendukung
+ * idempotency, sehingga retry tidak membuat charge ganda.
+ */
+export async function dispatchPaymentCharge(
+  exec: Executor,
+  paymentId: string,
+  options: { waitMs?: number } = {},
+): Promise<ChargeDispatchResult> {
+  const paymentGateway = getPaymentGateway();
+  const supportsIdempotency = paymentGateway.capabilities.supportsIdempotency;
+  const deadline = Date.now() + (options.waitMs ?? CHARGE_DISPATCH_WAIT_MS);
+
+  for (;;) {
+    const [payment] = await exec.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
+    if (!payment) throw new AppError('NOT_FOUND', 'Payment tidak ditemukan.');
+    if (payment.chargeState === 'created') return { outcome: 'dispatched', payment };
+    if (payment.chargeState === 'failed') {
+      return {
+        outcome: 'failed',
+        payment,
+        errorMessage: 'Pembuatan tagihan sebelumnya gagal. Silakan buat tagihan baru.',
+      };
+    }
+
+    const [outbox] = await exec
+      .select()
+      .from(paymentChargeOutbox)
+      .where(eq(paymentChargeOutbox.paymentId, paymentId))
+      .limit(1);
+    // Baris lama (sebelum outbox ada) tidak perlu dispatch.
+    if (!outbox) return { outcome: 'dispatched', payment };
+    if (outbox.status === 'failed') {
+      return {
+        outcome: 'failed',
+        payment,
+        errorMessage: 'Pembuatan tagihan sebelumnya gagal. Silakan buat tagihan baru.',
+      };
+    }
+
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - CHARGE_DISPATCH_LEASE_MS);
+
+    // Provider tanpa idempotency tidak boleh di-retry setelah outcome tidak
+    // diketahui: charge lama mungkin sudah tercipta dengan reference berbeda.
+    if (
+      outbox.status === 'dispatching' &&
+      !supportsIdempotency &&
+      (!outbox.lockedAt || outbox.lockedAt < staleBefore)
+    ) {
+      await stopChargeDispatch(exec, paymentId, 'unknown_outcome_manual_reconciliation');
+      await exec
+        .update(payments)
+        .set({ status: 'failed', chargeState: 'failed', updatedAt: new Date() })
+        .where(and(eq(payments.id, paymentId), eq(payments.chargeState, 'pending')));
+      return {
+        outcome: 'failed',
+        payment: null,
+        errorMessage: 'Hasil pembuatan tagihan sebelumnya tidak diketahui; perlu rekonsiliasi manual.',
+      };
+    }
+
+    const claimable = supportsIdempotency
+      ? or(
+          eq(paymentChargeOutbox.status, 'pending'),
+          and(
+            eq(paymentChargeOutbox.status, 'dispatching'),
+            or(isNull(paymentChargeOutbox.lockedAt), lt(paymentChargeOutbox.lockedAt, staleBefore)),
+          ),
+        )
+      : eq(paymentChargeOutbox.status, 'pending');
+
+    const [claimed] = await exec
+      .update(paymentChargeOutbox)
+      .set({
+        status: 'dispatching',
+        lockedAt: now,
+        attempts: sql`${paymentChargeOutbox.attempts} + 1`,
+        updatedAt: now,
+      })
+      .where(and(eq(paymentChargeOutbox.id, outbox.id), claimable))
+      .returning();
+
+    if (claimed) return performCharge(exec, payment, claimed, paymentGateway);
+
+    if (Date.now() >= deadline) return { outcome: 'in_progress', payment };
+    await sleep(CHARGE_DISPATCH_POLL_MS);
+  }
+}
+
+export interface ChargeRecoverySummary {
+  scanned: number;
+  dispatched: number;
+  failed: number;
+  inProgress: number;
+}
+
+/**
+ * Melanjutkan outbox charge yang tertinggal karena proses berhenti setelah
+ * commit. Aman dipanggil berulang/bersamaan: setiap baris diklaim atomik dan
+ * provider menerima idempotency key yang sama.
+ */
+export async function resumePendingCharges(
+  exec: Executor,
+  options: { limit?: number; olderThanMs?: number } = {},
+): Promise<ChargeRecoverySummary> {
+  const cutoff = new Date(Date.now() - (options.olderThanMs ?? CHARGE_DISPATCH_LEASE_MS));
+  const rows = await exec
+    .select({ paymentId: paymentChargeOutbox.paymentId })
+    .from(paymentChargeOutbox)
+    .where(
+      and(
+        inArray(paymentChargeOutbox.status, ['pending', 'dispatching']),
+        lt(paymentChargeOutbox.updatedAt, cutoff),
+      ),
+    )
+    .orderBy(paymentChargeOutbox.createdAt)
+    .limit(options.limit ?? 20);
+
+  const summary: ChargeRecoverySummary = { scanned: 0, dispatched: 0, failed: 0, inProgress: 0 };
+  for (const row of rows) {
+    summary.scanned += 1;
+    const result = await dispatchPaymentCharge(exec, row.paymentId, { waitMs: 0 });
+    if (result.outcome === 'dispatched') summary.dispatched += 1;
+    else if (result.outcome === 'failed') summary.failed += 1;
+    else summary.inProgress += 1;
+  }
+  return summary;
+}
+
 /**
  * Membuat tagihan baru untuk sebuah order.
  *
@@ -174,6 +442,10 @@ async function closePendingAttempt(
  * - Maksimal satu attempt `pending` yang masih berlaku per order.
  * - Attempt lama tidak dihapus; barisnya dipertahankan sebagai histori.
  * - Dua request bersamaan diserialisasi dengan lock baris order.
+ * - Charge provider **tidak** dipanggil di dalam transaksi DB. Baris payment +
+ *   outbox commit lebih dulu, lalu dispatch berjalan setelahnya dengan
+ *   idempotency key yang tersimpan sehingga kegagalan commit tidak
+ *   meninggalkan charge eksternal yatim.
  */
 export async function createPaymentForOrder(
   exec: Executor,
@@ -183,7 +455,7 @@ export async function createPaymentForOrder(
   const paymentGateway = getPaymentGateway();
   if (options.method) assertPaymentMethodAllowed(paymentGateway, options.method);
 
-  return exec.transaction(async (tx) => {
+  const prepared = await exec.transaction(async (tx) => {
     // Kunci order agar regenerate bersamaan tidak membuat dua tagihan aktif.
     await tx.execute(sql`SELECT id FROM orders WHERE id = ${order.id} FOR UPDATE`);
 
@@ -216,7 +488,7 @@ export async function createPaymentForOrder(
 
     if (active) {
       if (!options.method || options.method === active.method) {
-        return { payment: active, instructions: toInstructionsDto(active) };
+        return { paymentId: active.id };
       }
       // Pengguna meminta metode lain. Tagihan lama wajib ditutup lebih dulu
       // agar tidak ada dua tagihan aktif.
@@ -226,31 +498,35 @@ export async function createPaymentForOrder(
     }
 
     const expiresAt = order.holdExpiresAt ?? new Date(now + 10 * 60_000);
-    const charge = await paymentGateway.createCharge({
-      orderId: order.id,
-      orderNo: order.orderNo,
-      amount: order.total,
-      method,
-      expiresAt,
-      customerName: '',
-    });
+    const idempotencyKey = `pay_${randomToken(24)}`;
 
     const [payment] = await tx
       .insert(payments)
       .values({
         orderId: order.id,
-        gatewayRef: charge.gatewayRef,
+        // Placeholder yang unik; diganti reference provider saat dispatch sukses.
+        gatewayRef: `PENDING-${idempotencyKey}`,
         method,
         status: 'pending',
         amount: order.total,
-        reference: charge.reference,
-        instructions: charge.instructions,
-        payload: charge.payload,
-        expiresAt: charge.expiresAt,
+        expiresAt,
+        chargeState: 'pending',
+        chargeIdempotencyKey: idempotencyKey,
       })
       .returning();
 
-    if (!payment) throw new AppError('PAYMENT_ERROR', 'Gagal membuat tagihan pembayaran.');
+    if (!payment) throw new AppError('PAYMENT_ERROR', 'Gagal menyiapkan tagihan pembayaran.');
+
+    await tx.insert(paymentChargeOutbox).values({
+      paymentId: payment.id,
+      orderId: order.id,
+      idempotencyKey,
+      orderNo: order.orderNo,
+      method,
+      amount: order.total,
+      customerName: '',
+      expiresAt,
+    });
 
     await recordAudit(tx, {
       actor: { type: 'system', label: 'payment-lifecycle' },
@@ -259,15 +535,34 @@ export async function createPaymentForOrder(
       action: 'payment_attempt_created',
       after: {
         orderNo: order.orderNo,
-        gatewayRef: payment.gatewayRef,
         method: payment.method,
         amount: payment.amount,
         attempt: attempts.length + 1,
+        chargeState: payment.chargeState,
       },
     });
 
-    return { payment, instructions: toInstructionsDto(payment) };
+    return { paymentId: payment.id };
   });
+
+  const dispatched = await dispatchPaymentCharge(exec, prepared.paymentId);
+  if (dispatched.outcome !== 'dispatched' || !dispatched.payment) {
+    throw new AppError(
+      'PAYMENT_ERROR',
+      dispatched.errorMessage ??
+        (dispatched.outcome === 'in_progress'
+          ? 'Tagihan sedang dibuat. Coba lagi beberapa saat.'
+          : 'Gagal membuat tagihan pembayaran.'),
+      dispatched.outcome === 'in_progress'
+        ? { hint: 'Proses lain sedang membuat tagihan untuk order ini.' }
+        : undefined,
+    );
+  }
+
+  return {
+    payment: dispatched.payment,
+    instructions: toInstructionsDto(dispatched.payment),
+  };
 }
 
 /** Batas pembayaran parsial per invoice/order (ADR 0002 O4, ADR 0004 T1). */
@@ -385,14 +680,31 @@ export async function markPaymentStatus(
   return updated.length > 0;
 }
 
+/** Umur lease single-flight pemrosesan webhook. Retry setelah ini boleh mengambil alih. */
+const WEBHOOK_LEASE_MS = 60_000;
+
+export type WebhookClaim =
+  | { state: 'claimed'; eventId: string; leaseToken: string }
+  | { state: 'processed' }
+  | { state: 'in_flight' };
+
 /**
- * Resume events persisted by a previous request that crashed before processing.
- * processedAt is written only after the business effects have completed.
+ * Klaim event webhook secara atomik dengan lease.
+ *
+ * - Event baru langsung diklaim.
+ * - Event lama yang belum selesai boleh diklaim ulang jika lease-nya kosong
+ *   atau sudah kedaluwarsa (retry provider setelah crash).
+ * - Event yang sedang dipegang proses lain → `in_flight`, sehingga dua retry
+ *   bersamaan tidak memproses event yang sama secara simultan.
  */
-export async function recordWebhookEvent(
+export async function claimWebhookEvent(
   exec: Executor,
   input: { eventId: string; gatewayRef: string; eventType: string; payload: Record<string, unknown> | null },
-): Promise<boolean> {
+  options: { leaseMs?: number; leaseToken?: string } = {},
+): Promise<WebhookClaim> {
+  const leaseToken = options.leaseToken ?? randomToken(18);
+  const now = new Date();
+
   const inserted = await exec
     .insert(webhookEvents)
     .values({
@@ -400,20 +712,76 @@ export async function recordWebhookEvent(
       gatewayRef: input.gatewayRef,
       eventType: input.eventType,
       payload: input.payload,
+      lockedAt: now,
+      lockedBy: leaseToken,
+      attempts: 1,
     })
     .onConflictDoNothing({ target: webhookEvents.eventId })
     .returning({ id: webhookEvents.id });
-  if (inserted.length > 0) return true;
+  if (inserted.length > 0) return { state: 'claimed', eventId: input.eventId, leaseToken };
+
   const [existing] = await exec
     .select({ processedAt: webhookEvents.processedAt })
     .from(webhookEvents)
     .where(eq(webhookEvents.eventId, input.eventId))
     .limit(1);
-  return existing?.processedAt === null;
+  if (!existing) return { state: 'in_flight' };
+  if (existing.processedAt) return { state: 'processed' };
+
+  const staleBefore = new Date(now.getTime() - (options.leaseMs ?? WEBHOOK_LEASE_MS));
+  const [claimed] = await exec
+    .update(webhookEvents)
+    .set({
+      lockedAt: now,
+      lockedBy: leaseToken,
+      attempts: sql`${webhookEvents.attempts} + 1`,
+    })
+    .where(
+      and(
+        eq(webhookEvents.eventId, input.eventId),
+        isNull(webhookEvents.processedAt),
+        or(isNull(webhookEvents.lockedAt), lt(webhookEvents.lockedAt, staleBefore)),
+      ),
+    )
+    .returning({ id: webhookEvents.id });
+  if (claimed) return { state: 'claimed', eventId: input.eventId, leaseToken };
+  return { state: 'in_flight' };
 }
 
-export async function markWebhookProcessed(exec: Executor, eventId: string): Promise<void> {
-  await exec.update(webhookEvents).set({ processedAt: new Date() }).where(eq(webhookEvents.eventId, eventId));
+/**
+ * Tandai event selesai. Hanya pemegang lease yang boleh menandai, sehingga
+ * worker yang lease-nya sudah diambil alih tidak menutup event milik worker lain.
+ */
+export async function markWebhookProcessed(
+  exec: Executor,
+  eventId: string,
+  leaseToken: string,
+): Promise<boolean> {
+  const updated = await exec
+    .update(webhookEvents)
+    .set({ processedAt: new Date(), lockedAt: null, lockedBy: null, lastError: null })
+    .where(and(eq(webhookEvents.eventId, eventId), eq(webhookEvents.lockedBy, leaseToken)))
+    .returning({ id: webhookEvents.id });
+  return updated.length > 0;
+}
+
+/** Lepas lease tanpa menandai selesai agar retry provider bisa memproses ulang. */
+export async function releaseWebhookClaim(
+  exec: Executor,
+  eventId: string,
+  leaseToken: string,
+  errorMessage?: string,
+): Promise<void> {
+  await exec
+    .update(webhookEvents)
+    .set({ lockedAt: null, lockedBy: null, lastError: errorMessage ?? null })
+    .where(
+      and(
+        eq(webhookEvents.eventId, eventId),
+        eq(webhookEvents.lockedBy, leaseToken),
+        isNull(webhookEvents.processedAt),
+      ),
+    );
 }
 
 export async function listWebhookEvents(

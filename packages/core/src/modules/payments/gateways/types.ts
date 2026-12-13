@@ -9,6 +9,12 @@ export interface ChargeInput {
   customerName: string;
   /** Provider-specific channel selector, resolved from trusted server configuration. */
   channel?: string;
+  /**
+   * Kunci idempotensi yang dikirim ke provider. Nilainya stabil per payment
+   * attempt sehingga dispatch yang diulang setelah crash tidak membuat charge
+   * baru pada provider yang mendukung idempotensi.
+   */
+  idempotencyKey?: string;
 }
 
 export interface ChargeResult {

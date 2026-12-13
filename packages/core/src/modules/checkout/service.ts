@@ -28,6 +28,7 @@ import {
   type OrderRow,
 } from '../orders/index';
 import {
+  claimWebhookEvent,
   createPaymentForOrder,
   getLatestPaymentForOrder,
   getPaymentByGatewayRef,
@@ -37,7 +38,7 @@ import {
   markPaymentPaid,
   markPaymentStatus,
   markWebhookProcessed,
-  recordWebhookEvent,
+  releaseWebhookClaim,
   signWebhookPayload,
   toInstructionsDto,
 } from '../payments/index';
@@ -464,7 +465,13 @@ async function ensureRefundForPayment(
   });
 }
 
-export type WebhookOutcome = 'processed' | 'duplicate' | 'ignored' | 'late_paid' | 'late_unavailable';
+export type WebhookOutcome =
+  | 'processed'
+  | 'duplicate'
+  | 'ignored'
+  | 'late_paid'
+  | 'late_unavailable'
+  | 'in_progress';
 
 export interface WebhookResult {
   outcome: WebhookOutcome;
@@ -502,17 +509,38 @@ export async function handlePaymentWebhook(
   }
   const data: WebhookPaymentInput = parsedBody.data;
 
-  const isNew = await recordWebhookEvent(exec, {
+  // Single-flight: hanya satu pemroses per event. Event yang sudah selesai
+  // dianggap duplikat; event yang sedang dipegang proses lain ditolak halus
+  // agar provider mengirim ulang nanti.
+  const claim = await claimWebhookEvent(exec, {
     eventId: data.eventId,
     gatewayRef: data.gatewayRef,
     eventType: data.status,
     payload: data as unknown as Record<string, unknown>,
   });
-  if (!isNew) return { outcome: 'duplicate' };
+  if (claim.state === 'processed') return { outcome: 'duplicate' };
+  if (claim.state === 'in_flight') return { outcome: 'in_progress' };
+
+  try {
+    return await processClaimedWebhook(exec, data, claim.leaseToken);
+  } catch (error) {
+    // Lepas lease agar retry provider dapat memproses ulang tanpa menunggu
+    // kedaluwarsa. Kegagalan pelepasan tidak menutupi error asli.
+    await releaseWebhookClaim(exec, data.eventId, claim.leaseToken, 'processing_failed').catch(() => {});
+    throw error;
+  }
+}
+
+async function processClaimedWebhook(
+  exec: Database,
+  data: WebhookPaymentInput,
+  leaseToken: string,
+): Promise<WebhookResult> {
+  const markProcessed = () => markWebhookProcessed(exec, data.eventId, leaseToken);
 
   const payment = await getPaymentByGatewayRef(exec, data.gatewayRef);
   if (!payment) {
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'ignored' };
   }
   if (payment.amount !== data.amount) {
@@ -523,13 +551,13 @@ export async function handlePaymentWebhook(
       action: 'webhook_amount_mismatch',
       after: { expected: payment.amount, received: data.amount, gatewayRef: payment.gatewayRef },
     });
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'ignored', orderId: payment.orderId };
   }
 
   const order = await getOrderRowById(exec, payment.orderId);
   if (!order) {
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'ignored' };
   }
 
@@ -539,7 +567,7 @@ export async function handlePaymentWebhook(
       isSettledPayment(payment.status) ||
       ['paid', 'paid_after_expiry', 'in_production', 'out_for_delivery', 'delivered'].includes(order.status);
     if (alreadySettled) {
-      await markWebhookProcessed(exec, data.eventId);
+      await markProcessed();
       return { outcome: 'ignored', orderId: order.id };
     }
     await markPaymentStatus(exec, payment.id, data.status === 'failed' ? 'failed' : 'expired');
@@ -550,7 +578,7 @@ export async function handlePaymentWebhook(
       action: `payment_${data.status}`,
       after: { orderNo: order.orderNo, gatewayRef: payment.gatewayRef },
     });
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'processed', orderId: order.id };
   }
 
@@ -559,7 +587,7 @@ export async function handlePaymentWebhook(
   // Payment yang sudah final tidak boleh dibangkitkan/direfund ulang oleh
   // event settled yang datang terlambat.
   if (payment.status === 'refunded' || payment.status === 'partially_refunded') {
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'ignored', orderId: order.id };
   }
 
@@ -580,7 +608,7 @@ export async function handlePaymentWebhook(
         });
       });
     }
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'duplicate', orderId: order.id };
   }
 
@@ -594,7 +622,7 @@ export async function handlePaymentWebhook(
         reason: 'Pembayaran masuk setelah order dibatalkan',
       });
     });
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: payment.status === 'paid' ? 'duplicate' : 'processed', orderId: order.id };
   }
 
@@ -608,7 +636,7 @@ export async function handlePaymentWebhook(
       await markPaymentPaid(tx, payment.id, { paidAt, payload: data as unknown as Record<string, unknown> });
       await markOrderPaid(tx, order.id, { paidAt });
     });
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'processed', orderId: order.id };
   }
 
@@ -687,7 +715,7 @@ export async function handlePaymentWebhook(
     return { outcome: 'late_unavailable' as WebhookOutcome };
   });
 
-  await markWebhookProcessed(exec, data.eventId);
+  await markProcessed();
   return { outcome: late.outcome, orderId: order.id };
 }
 

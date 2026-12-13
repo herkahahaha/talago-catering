@@ -1,15 +1,18 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import {
   cancelOrder,
   completeRefund,
   createAdminOrder,
+  dispatchPaymentCharge,
   getAdminOrderDetail,
   getLatestPaymentForOrder,
   getOrderDtoById,
+  getPaymentGateway,
   getRefundsForOrder,
   handlePaymentWebhook,
   listPaymentsForOrder,
+  resumePendingCharges,
   retryOrderPayment,
   signWebhookPayload,
   updateOrderStatusAdmin,
@@ -197,7 +200,12 @@ describe('konsistensi cancel order dan payment', () => {
     expect(secondSettle.outcome).toBe('duplicate');
     expect(await getRefundsForOrder(ctx.db, created.order.id)).toHaveLength(1);
 
-    await completeRefund(ctx.db, queuedRefund!.id, { channel: 'gateway_manual', reference: 'MANUAL-REFUND-001' }, { id: ctx.adminId, label: 'Admin Tes' });
+    await completeRefund(
+      ctx.db,
+      queuedRefund!.id,
+      { channel: 'gateway_manual', reference: 'MANUAL-REFUND-001' },
+      { id: ctx.adminId, label: 'Admin Tes' },
+    );
     const afterRefund = await listPaymentsForOrder(ctx.db, created.order.id);
     expect(afterRefund[0]!.status).toBe('refunded');
     expect((await getRefundsForOrder(ctx.db, created.order.id))[0]!.status).toBe('completed');
@@ -255,13 +263,18 @@ describe('konsistensi cancel order dan payment', () => {
   });
 });
 
-
 describe('webhook recovery', () => {
   it('memproses ulang event yang tersimpan tetapi belum ditandai selesai', async () => {
     const created = await newQrisOrder('081234560401');
     const [payment] = await listPaymentsForOrder(ctx.db, created.order.id);
     const eventId = `retry-${crypto.randomUUID()}`;
-    const body = { eventId, gatewayRef: payment!.gatewayRef, status: 'settled' as const, amount: payment!.amount, paidAt: new Date().toISOString() };
+    const body = {
+      eventId,
+      gatewayRef: payment!.gatewayRef,
+      status: 'settled' as const,
+      amount: payment!.amount,
+      paidAt: new Date().toISOString(),
+    };
     await ctx.db.execute(sql`
       INSERT INTO webhook_events (event_id, gateway_ref, event_type, payload)
       VALUES (${eventId}, ${payment!.gatewayRef}, 'settled', ${JSON.stringify(body)}::jsonb)
@@ -269,8 +282,224 @@ describe('webhook recovery', () => {
     const rawBody = JSON.stringify(body);
     const result = await handlePaymentWebhook(ctx.db, { rawBody, signature: signWebhookPayload(rawBody) });
     expect(result.outcome).toBe('processed');
-    const eventResult = await ctx.db.execute(sql`SELECT processed_at FROM webhook_events WHERE event_id = ${eventId}`);
+    const eventResult = await ctx.db.execute(
+      sql`SELECT processed_at FROM webhook_events WHERE event_id = ${eventId}`,
+    );
     expect(eventResult.rows[0]?.processed_at).not.toBeNull();
     expect((await listPaymentsForOrder(ctx.db, created.order.id))[0]!.status).toBe('paid');
+  });
+
+  it('menolak pemrosesan ganda saat lease masih dipegang proses lain', async () => {
+    const created = await newQrisOrder('081234560402');
+    const [payment] = await listPaymentsForOrder(ctx.db, created.order.id);
+    const eventId = `lease-${crypto.randomUUID()}`;
+    const body = {
+      eventId,
+      gatewayRef: payment!.gatewayRef,
+      status: 'settled' as const,
+      amount: payment!.amount,
+      paidAt: new Date().toISOString(),
+    };
+    await ctx.db.execute(sql`
+      INSERT INTO webhook_events (event_id, gateway_ref, event_type, payload, locked_at, locked_by, attempts)
+      VALUES (${eventId}, ${payment!.gatewayRef}, 'settled', ${JSON.stringify(body)}::jsonb, now(), 'worker-a', 1)
+    `);
+
+    const rawBody = JSON.stringify(body);
+    const blocked = await handlePaymentWebhook(ctx.db, { rawBody, signature: signWebhookPayload(rawBody) });
+    expect(blocked.outcome).toBe('in_progress');
+    expect((await listPaymentsForOrder(ctx.db, created.order.id))[0]!.status).toBe('pending');
+    const blockedRow = await ctx.db.execute(
+      sql`SELECT processed_at FROM webhook_events WHERE event_id = ${eventId}`,
+    );
+    expect(blockedRow.rows[0]?.processed_at).toBeNull();
+
+    // Lease kedaluwarsa: retry provider boleh mengambil alih dan menyelesaikan event.
+    await ctx.db.execute(sql`
+      UPDATE webhook_events SET locked_at = now() - interval '10 minutes' WHERE event_id = ${eventId}
+    `);
+    const retried = await handlePaymentWebhook(ctx.db, { rawBody, signature: signWebhookPayload(rawBody) });
+    expect(retried.outcome).toBe('processed');
+    const doneRow = await ctx.db.execute(
+      sql`SELECT processed_at, locked_by FROM webhook_events WHERE event_id = ${eventId}`,
+    );
+    expect(doneRow.rows[0]?.processed_at).not.toBeNull();
+    expect(doneRow.rows[0]?.locked_by).toBeNull();
+    expect((await listPaymentsForOrder(ctx.db, created.order.id))[0]!.status).toBe('paid');
+  });
+
+  it('dua retry event yang sama secara bersamaan hanya berefek sekali', async () => {
+    const created = await newQrisOrder('081234560403');
+    const [attempt] = await listPaymentsForOrder(ctx.db, created.order.id);
+    await cancelOrder(ctx.db, {
+      orderId: created.order.id,
+      actor: { type: 'staff', id: ctx.adminId, label: 'Admin Tes' },
+      reason: 'Uji single-flight webhook',
+      byAdmin: true,
+    });
+
+    const body = {
+      eventId: `race-${crypto.randomUUID()}`,
+      gatewayRef: attempt!.gatewayRef,
+      status: 'settled' as const,
+      amount: attempt!.amount,
+      paidAt: new Date().toISOString(),
+    };
+    const rawBody = JSON.stringify(body);
+    const signature = signWebhookPayload(rawBody);
+
+    const results = await Promise.all([
+      handlePaymentWebhook(ctx.db, { rawBody, signature }),
+      handlePaymentWebhook(ctx.db, { rawBody, signature }),
+    ]);
+    const outcomes = results.map((result) => result.outcome);
+    expect(outcomes.filter((outcome) => outcome === 'processed')).toHaveLength(1);
+    expect(outcomes.every((outcome) => ['processed', 'duplicate', 'in_progress'].includes(outcome))).toBe(
+      true,
+    );
+    expect(await getRefundsForOrder(ctx.db, created.order.id)).toHaveLength(1);
+    expect((await listPaymentsForOrder(ctx.db, created.order.id))[0]!.status).toBe('paid');
+  });
+});
+
+async function markChargeForRecovery(paymentId: string, orderId: string) {
+  await ctx.db.execute(sql`
+    UPDATE payments
+    SET status = 'pending',
+        charge_state = 'pending',
+        gateway_ref = ${`PENDING-${paymentId}`},
+        reference = NULL,
+        instructions = NULL,
+        payload = NULL
+    WHERE id = ${paymentId}
+  `);
+  await ctx.db.execute(sql`
+    UPDATE payment_charge_outbox
+    SET status = 'pending',
+        attempts = 0,
+        locked_at = NULL,
+        updated_at = now() - interval '5 minutes'
+    WHERE order_id = ${orderId}
+  `);
+}
+
+describe('charge outbox (saga)', () => {
+  it('memanggil provider setelah baris payment/outbox commit, bukan di dalam transaksi', async () => {
+    const created = await createAdminOrder(
+      ctx.db,
+      {
+        source: 'po',
+        serviceDate: ctx.date,
+        customerName: 'Kantor Saga Outbox',
+        customerPhone: '081234560501',
+        items: [{ menuItemId: ctx.menu.ayam.id, portions: 50 }],
+        addressLine: 'Ambil di tempat',
+        district: 'Sintang Kota',
+        paymentMethod: 'qris',
+      },
+      { id: ctx.adminId, label: 'Admin Tes' },
+    );
+
+    const gateway = getPaymentGateway();
+    const original = gateway.createCharge.bind(gateway);
+    let visibleInOtherConnection = -1;
+    const spy = vi.spyOn(gateway, 'createCharge').mockImplementation(async (input) => {
+      const seen = await ctx.handle.pool.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM payments WHERE order_id = $1',
+        [created.order.id],
+      );
+      visibleInOtherConnection = seen.rows[0]?.count ?? -1;
+      return original(input);
+    });
+
+    try {
+      const retried = await retryOrderPayment(ctx.db, { orderId: created.order.id, method: 'qris' });
+      expect(retried.payment.gatewayRef).toMatch(/^MOCK-/);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Koneksi lain melihat baris payment saat provider dipanggil → transaksi
+    // pembuatan sudah commit sebelum charge eksternal dibuat.
+    expect(visibleInOtherConnection).toBe(1);
+
+    const outbox = await ctx.db.execute(sql`
+      SELECT status, idempotency_key, attempts
+      FROM payment_charge_outbox WHERE order_id = ${created.order.id}
+    `);
+    expect(outbox.rows[0]?.status).toBe('dispatched');
+    expect(outbox.rows[0]?.idempotency_key).toMatch(/^pay_/);
+    expect(outbox.rows[0]?.attempts).toBe(1);
+  });
+
+  it('melanjutkan outbox yang tertinggal dengan idempotency key yang sama', async () => {
+    const created = await newQrisOrder('081234560502');
+    const [payment] = await listPaymentsForOrder(ctx.db, created.order.id);
+    const before = await ctx.db.execute(sql`
+      SELECT idempotency_key FROM payment_charge_outbox WHERE payment_id = ${payment!.id}
+    `);
+    const storedKey = before.rows[0]?.idempotency_key as string;
+    expect(storedKey).toMatch(/^pay_/);
+
+    await markChargeForRecovery(payment!.id, created.order.id);
+
+    const gateway = getPaymentGateway();
+    const original = gateway.createCharge.bind(gateway);
+    const keys: string[] = [];
+    const spy = vi.spyOn(gateway, 'createCharge').mockImplementation(async (input) => {
+      keys.push(input.idempotencyKey ?? '');
+      return original(input);
+    });
+    try {
+      const summary = await resumePendingCharges(ctx.db, { olderThanMs: 0 });
+      expect(summary.dispatched).toBeGreaterThanOrEqual(1);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(keys).toContain(storedKey);
+    const [recovered] = await listPaymentsForOrder(ctx.db, created.order.id);
+    expect(recovered!.chargeState).toBe('created');
+    expect(recovered!.gatewayRef).toMatch(/^MOCK-/);
+    expect(recovered!.instructions).toBeTruthy();
+
+    const outbox = await ctx.db.execute(sql`
+      SELECT status FROM payment_charge_outbox WHERE payment_id = ${payment!.id}
+    `);
+    expect(outbox.rows[0]?.status).toBe('dispatched');
+
+    // Tidak ada yang tersisa untuk dilanjutkan.
+    const again = await resumePendingCharges(ctx.db, { olderThanMs: 0 });
+    expect(again.scanned).toBe(0);
+  });
+
+  it('dispatch bersamaan hanya memanggil provider satu kali', async () => {
+    const created = await newQrisOrder('081234560503');
+    const [payment] = await listPaymentsForOrder(ctx.db, created.order.id);
+    await markChargeForRecovery(payment!.id, created.order.id);
+
+    const gateway = getPaymentGateway();
+    const original = gateway.createCharge.bind(gateway);
+    let calls = 0;
+    const spy = vi.spyOn(gateway, 'createCharge').mockImplementation(async (input) => {
+      calls += 1;
+      return original(input);
+    });
+
+    let results: Awaited<ReturnType<typeof dispatchPaymentCharge>>[] = [];
+    try {
+      results = await Promise.all(
+        Array.from({ length: 4 }, () => dispatchPaymentCharge(ctx.db, payment!.id)),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(calls).toBe(1);
+    expect(results.every((result) => result.outcome === 'dispatched')).toBe(true);
+    const attempts = await ctx.db.execute(sql`
+      SELECT attempts FROM payment_charge_outbox WHERE payment_id = ${payment!.id}
+    `);
+    expect(attempts.rows[0]?.attempts).toBe(1);
   });
 });

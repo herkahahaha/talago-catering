@@ -155,5 +155,25 @@ Branch: `feat/doku-payment-gateway`
 - [x] Retry penyelesaian refund menyinkronkan ulang status payment bila request sebelumnya terhenti setelah update refund.
 - [x] Pembatalan provider dipindahkan setelah commit transaksi order; invoice hanya ditandai expired setelah provider mengonfirmasi.
 - [x] Countdown invoice ditampilkan untuk payment pending, tidak hanya simulasi mock.
-- [ ] Pindahkan charge creation ke pola saga/outbox dengan provider idempotency key.
+- [x] Pindahkan charge creation ke pola saga/outbox dengan provider idempotency key.
 - [ ] Tambahkan worker rekonsiliasi untuk payment/refund yang tertinggal akibat kegagalan proses.
+
+### Catatan implementasi (2026-12-13)
+
+Charge saga/outbox:
+
+- `payments` kini punya `charge_state` (`pending | created | failed`) dan `charge_idempotency_key` unik.
+- Tabel `payment_charge_outbox` menyimpan `idempotency_key`, order, metode, nominal, dan lease dispatch.
+- Transaksi DB hanya menulis payment + outbox; provider dipanggil setelah commit. Kegagalan provider menandai attempt `failed` dengan pesan tersanitasi.
+- `dispatchPaymentCharge()` mengklaim outbox secara atomik (single-flight) dan memakai ulang idempotency key saat retry.
+- `resumePendingCharges()` melanjutkan outbox yang tertinggal; provider tanpa `supportsIdempotency` tidak di-retry otomatis setelah outcome tidak diketahui.
+- Migrasi: `packages/core/drizzle/0006_payment_charge_outbox.sql`.
+- Test: `packages/core/tests/integration/payment-lifecycle.test.ts` — dispatch setelah commit terlihat dari koneksi lain, recovery memakai key yang sama, dan 4 dispatch bersamaan hanya memanggil provider sekali.
+
+Webhook single-flight:
+
+- `webhook_events` mendapat `locked_at`, `locked_by`, `attempts`, `last_error`.
+- `claimWebhookEvent()` mengklaim event baru atau mengambil alih lease kedaluwarsa; event yang sedang diproses menghasilkan outcome `in_progress`.
+- `markWebhookProcessed()` hanya berlaku untuk pemegang lease; `releaseWebhookClaim()` melepas lease saat pemrosesan gagal.
+- Test: lease aktif menolak pemrosesan ganda, lease kedaluwarsa dapat dilanjutkan, dan dua retry bersamaan hanya menghasilkan satu efek/refund.
+- Keputusan arsitektur: [`docs/adr/0009-payment-charge-outbox-dan-webhook-lease.md`](../docs/adr/0009-payment-charge-outbox-dan-webhook-lease.md).

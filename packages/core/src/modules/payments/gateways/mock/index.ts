@@ -1,6 +1,13 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { PaymentGateway, ChargeInput, ChargeResult, CancelChargeInput } from '../types';
 import { getEnv } from '../../../../env';
+
+/** Referensi simulasi yang deterministik agar retry idempoten tidak membuat ref baru. */
+function mockRef(prefix: string, input: ChargeInput, length: number): string {
+  const seed = input.idempotencyKey ?? randomBytes(8).toString('hex');
+  const digest = createHash('sha256').update(seed).digest('hex').toUpperCase();
+  return `${prefix}${digest.slice(0, length)}`;
+}
 
 export class MockPaymentGateway implements PaymentGateway {
   readonly name = 'mock';
@@ -22,18 +29,18 @@ export class MockPaymentGateway implements PaymentGateway {
   }
 
   async createCharge(input: ChargeInput): Promise<ChargeResult> {
-    const gatewayRef = `MOCK-${input.orderNo}-${randomBytes(3).toString('hex').toUpperCase()}`;
+    const gatewayRef = `MOCK-${input.orderNo}-${mockRef('', input, 6)}`;
     if (input.method === 'qris') {
       return {
         gatewayRef,
-        reference: `QRIS-SIM-${randomBytes(4).toString('hex').toUpperCase()}`,
+        reference: `QRIS-SIM-${mockRef('', input, 8)}`,
         instructions: `Mode simulasi: QRIS ${gatewayRef}. Pindai di aplikasi pembayaran, atau tekan "Simulasikan pembayaran" di halaman status.`,
         expiresAt: input.expiresAt,
         payload: { simulated: true, method: 'qris' },
       };
     }
     if (input.method === 'va') {
-      const vaNumber = `8808${randomBytes(5).toString('hex').replace(/[a-f]/g, (c) => String(c.charCodeAt(0) % 10))}`;
+      const vaNumber = `8808${mockRef('', input, 10).replace(/[A-F]/g, (c) => String(c.charCodeAt(0) % 10))}`;
       return {
         gatewayRef,
         reference: vaNumber,

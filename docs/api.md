@@ -137,6 +137,10 @@ Catatan:
 - Mengganti metode pembayaran saat tagihan lama masih aktif hanya dilakukan bila gateway mendukung
   pembatalan tagihan. Bila tidak, API menolak dengan `INVALID_STATE` sampai tagihan lama kedaluwarsa.
 - Dua request regenerate bersamaan diserialisasi per order sehingga tidak menghasilkan dua attempt aktif.
+- Charge provider dibuat setelah transaksi DB commit (pola outbox). Bila dispatch gagal, response
+  mengembalikan `PAYMENT_ERROR` dan baris attempt tetap tersimpan sebagai histori; request berikutnya
+  membuat attempt baru. Outbox yang tertinggal karena proses berhenti dilanjutkan dengan
+  `idempotencyKey` yang sama, sehingga provider yang mendukung idempotensi tidak membuat charge ganda.
 
 ### Pembatalan order (`POST /orders/{id}/cancel`)
 
@@ -163,7 +167,12 @@ Header `x-payment-signature: <hex HMAC-SHA256(rawBody, PAYMENT_WEBHOOK_SECRET)>`
 ```
 
 `status`: `settled` | `failed` | `expired`. Idempoten per `eventId`; duplikat tidak berefek ganda.
-`outcome`: `processed` | `duplicate` | `ignored` | `late_paid` | `late_unavailable`.
+`outcome`: `processed` | `duplicate` | `ignored` | `late_paid` | `late_unavailable` | `in_progress`.
+
+Pemrosesan memakai lease single-flight: event yang sedang diproses proses lain menghasilkan outcome
+internal `in_progress` dan dibalas HTTP `409 INVALID_STATE` agar provider mengirim ulang. Retry
+provider setelah lease kedaluwarsa (default 60 detik) dapat melanjutkan event yang tertinggal.
+Pemrosesan yang gagal melepas lease agar retry berikutnya bisa mencoba lagi.
 
 ## Admin
 
