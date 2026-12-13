@@ -32,6 +32,8 @@ import {
   getLatestPaymentForOrder,
   getPaymentByGatewayRef,
   getPaymentGateway,
+  isSettledPayment,
+  listPaymentsForOrder,
   markPaymentPaid,
   markPaymentStatus,
   markWebhookProcessed,
@@ -45,7 +47,7 @@ import { getWindowById, reserveStop } from '../delivery/index';
 import { ensureCustomer, getCustomerById, resolveServiceArea } from '../customers/index';
 import { getMenuItemsByIds, getScheduledMenuIds } from '../catalog/index';
 import { getOrderConfig, getSettingsMap } from '../settings/index';
-import { createRefund } from '../refunds/index';
+import { createRefund, getRefundsForOrder } from '../refunds/index';
 import { recordAudit } from '../audit/index';
 import { enqueueNotification } from '../notifications/index';
 
@@ -301,6 +303,66 @@ export interface CancelOrderParams {
   requestId?: string | null;
 }
 
+/**
+ * Menyelaraskan payment attempt dengan order yang dibatalkan:
+ * - pending → expired, agar tidak tampil sebagai tagihan aktif;
+ * - paid → refund queued + refunded, tanpa duplikasi refund.
+ * Baris lama tidak dihapus, sehingga histori attempt tetap utuh.
+ */
+async function reconcilePaymentsAfterCancellation(
+  exec: Executor,
+  order: OrderRow,
+  reason: string,
+): Promise<void> {
+  const attempts = await listPaymentsForOrder(exec, order.id);
+  const refunds = await getRefundsForOrder(exec, order.id);
+  const refundedPaymentIds = new Set(refunds.map((refund) => refund.paymentId));
+  const paymentGateway = getPaymentGateway();
+
+  for (const payment of attempts) {
+    if (payment.status === 'pending') {
+      let providerCancelled = false;
+      if (paymentGateway.cancelCharge) {
+        try {
+          providerCancelled = await paymentGateway.cancelCharge({
+            gatewayRef: payment.gatewayRef,
+            reason: `Order dibatalkan: ${reason}`,
+          });
+        } catch {
+          providerCancelled = false;
+        }
+      }
+      const changed = await markPaymentStatus(exec, payment.id, 'expired');
+      if (changed) {
+        await recordAudit(exec, {
+          actor: { type: 'system', label: 'payment-lifecycle' },
+          entity: 'payment',
+          entityId: payment.id,
+          action: 'payment_closed_by_order_cancel',
+          before: { status: payment.status, gatewayRef: payment.gatewayRef },
+          after: {
+            status: 'expired',
+            providerCancelConfirmed: providerCancelled,
+            reason,
+          },
+        });
+      }
+      continue;
+    }
+
+    if (payment.status === 'paid' && !refundedPaymentIds.has(payment.id)) {
+      await createRefund(exec, {
+        orderId: order.id,
+        paymentId: payment.id,
+        amount: payment.amount,
+        reason: `Pembatalan: ${reason}`,
+      });
+      await markPaymentStatus(exec, payment.id, 'refunded');
+      refundedPaymentIds.add(payment.id);
+    }
+  }
+}
+
 export async function cancelOrder(exec: Database, params: CancelOrderParams): Promise<OrderRow> {
   const order = params.orderId
     ? await getOrderRowById(exec, params.orderId)
@@ -313,7 +375,6 @@ export async function cancelOrder(exec: Database, params: CancelOrderParams): Pr
     throw new AppError('NOT_FOUND', 'Order tidak ditemukan pada sesi ini.');
   }
 
-  const previousStatus = order.status;
   const updated = await withTransaction(exec, async (tx) => {
     const cancelled = await cancelOrderState(tx, order, {
       actor: {
@@ -326,18 +387,7 @@ export async function cancelOrder(exec: Database, params: CancelOrderParams): Pr
       byAdmin: params.byAdmin ?? false,
     });
 
-    if (previousStatus === 'paid' || previousStatus === 'paid_after_expiry') {
-      const payment = await getLatestPaymentForOrder(tx, order.id);
-      if (payment && payment.status === 'paid') {
-        await createRefund(tx, {
-          orderId: order.id,
-          paymentId: payment.id,
-          amount: payment.amount,
-          reason: `Pembatalan: ${params.reason}`,
-        });
-        await markPaymentStatus(tx, payment.id, 'refunded');
-      }
-    }
+    await reconcilePaymentsAfterCancellation(tx, cancelled, params.reason);
     return cancelled;
   });
 
@@ -365,6 +415,21 @@ export async function cancelOrder(exec: Database, params: CancelOrderParams): Pr
 }
 
 /* ── webhook pembayaran (PRD §4.3) ───────────────────────────────────── */
+
+/** Refund idempoten per payment attempt; retry webhook tidak menggandakan refund. */
+async function ensureRefundForPayment(
+  exec: Executor,
+  input: { orderId: string; paymentId: string; amount: number; reason: string },
+): Promise<void> {
+  const refunds = await getRefundsForOrder(exec, input.orderId);
+  if (refunds.some((refund) => refund.paymentId === input.paymentId)) return;
+  await createRefund(exec, {
+    orderId: input.orderId,
+    paymentId: input.paymentId,
+    amount: input.amount,
+    reason: input.reason,
+  });
+}
 
 export type WebhookOutcome = 'processed' | 'duplicate' | 'ignored' | 'late_paid' | 'late_unavailable';
 
@@ -438,7 +503,7 @@ export async function handlePaymentWebhook(
   if (data.status === 'failed' || data.status === 'expired') {
     // Event datang tidak berurutan: jangan menurunkan pembayaran yang sudah lunas.
     const alreadySettled =
-      payment.status === 'paid' ||
+      isSettledPayment(payment.status) ||
       ['paid', 'paid_after_expiry', 'in_production', 'out_for_delivery', 'delivered'].includes(order.status);
     if (alreadySettled) {
       await markWebhookProcessed(exec, data.eventId);
@@ -458,7 +523,30 @@ export async function handlePaymentWebhook(
 
   const paidAt = data.paidAt ? new Date(data.paidAt) : new Date();
 
+  // Payment yang sudah final tidak boleh dibangkitkan/direfund ulang oleh
+  // event settled yang datang terlambat.
+  if (payment.status === 'refunded' || payment.status === 'partially_refunded') {
+    await markWebhookProcessed(exec, data.eventId);
+    return { outcome: 'ignored', orderId: order.id };
+  }
+
   if (order.status === 'paid' || order.status === 'paid_after_expiry') {
+    // Attempt lain ternyata ikut terbayar. Uang tetap dicatat, lalu refund
+    // dibuat sekali agar tidak ada pembayaran ganda tanpa jejak.
+    if (payment.status !== 'paid') {
+      await withTransaction(exec, async (tx) => {
+        await markPaymentPaid(tx, payment.id, {
+          paidAt,
+          payload: data as unknown as Record<string, unknown>,
+        });
+        await ensureRefundForPayment(tx, {
+          orderId: order.id,
+          paymentId: payment.id,
+          amount: payment.amount,
+          reason: 'Pembayaran ganda untuk order yang sudah lunas',
+        });
+      });
+    }
     await markWebhookProcessed(exec, data.eventId);
     return { outcome: 'duplicate', orderId: order.id };
   }
@@ -466,7 +554,7 @@ export async function handlePaymentWebhook(
   if (order.status === 'cancelled_refunded') {
     await withTransaction(exec, async (tx) => {
       await markPaymentPaid(tx, payment.id, { paidAt, payload: data as unknown as Record<string, unknown> });
-      await createRefund(tx, {
+      await ensureRefundForPayment(tx, {
         orderId: order.id,
         paymentId: payment.id,
         amount: payment.amount,
@@ -474,7 +562,7 @@ export async function handlePaymentWebhook(
       });
     });
     await markWebhookProcessed(exec, data.eventId);
-    return { outcome: 'processed', orderId: order.id };
+    return { outcome: payment.status === 'paid' ? 'duplicate' : 'processed', orderId: order.id };
   }
 
   const holdValid =
@@ -498,11 +586,20 @@ export async function handlePaymentWebhook(
     if (!fresh) throw new AppError('NOT_FOUND', 'Order tidak ditemukan.');
 
     if (fresh.status === 'paid' || fresh.status === 'paid_after_expiry') {
+      if (payment.status !== 'paid') {
+        await markPaymentPaid(tx, payment.id, { paidAt });
+        await ensureRefundForPayment(tx, {
+          orderId: order.id,
+          paymentId: payment.id,
+          amount: payment.amount,
+          reason: 'Pembayaran ganda untuk order yang sudah lunas',
+        });
+      }
       return { outcome: 'duplicate' as WebhookOutcome };
     }
     if (fresh.status === 'cancelled_refunded') {
       await markPaymentPaid(tx, payment.id, { paidAt });
-      await createRefund(tx, {
+      await ensureRefundForPayment(tx, {
         orderId: order.id,
         paymentId: payment.id,
         amount: payment.amount,
@@ -571,7 +668,12 @@ export async function settleMockPayment(exec: Database, gatewayRef: string): Pro
   }
   const payment = await getPaymentByGatewayRef(exec, gatewayRef);
   if (!payment) throw new AppError('NOT_FOUND', 'Tagihan tidak ditemukan.');
-  if (payment.status === 'paid') return { outcome: 'duplicate', orderId: payment.orderId };
+  if (payment.status !== 'pending') {
+    return {
+      outcome: payment.status === 'paid' ? 'duplicate' : 'ignored',
+      orderId: payment.orderId,
+    };
+  }
 
   const body: WebhookPaymentInput = {
     eventId: `mock-${Date.now()}-${randomToken(6)}`,
@@ -607,7 +709,7 @@ export async function retryOrderPayment(
     });
   }
 
-  const created = await createPaymentForOrder(exec, order, { method: input.method ?? 'qris' });
+  const created = await createPaymentForOrder(exec, order, input.method ? { method: input.method } : {});
   await recordAudit(exec, {
     actor: { type: 'customer', id: order.customerId, label: 'Pelanggan' },
     entity: 'order',

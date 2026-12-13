@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import type { PaymentDto, PaymentInstructionsDto, PaymentMethod } from '@catering/contracts';
 import { payments, webhookEvents } from './schema';
 import type { Executor } from '../../db/client';
@@ -12,6 +12,7 @@ import { MidtransPaymentGateway } from './gateways/midtrans';
 import { DokuPaymentGateway } from './gateways/doku';
 import { assertPaymentMethodAllowed } from './policy';
 import { toPaymentPresentationDto } from './presentation';
+import { recordAudit } from '../audit/index';
 /** Bentuk minimal order yang dibutuhkan modul payment (tanpa impor modul order). */
 export interface PayableOrder {
   id: string;
@@ -21,6 +22,13 @@ export interface PayableOrder {
 }
 
 export type PaymentRow = typeof payments.$inferSelect;
+
+/** Status payment yang sudah final dan tidak boleh diturunkan oleh event terlambat. */
+const SETTLED_PAYMENT_STATUSES: readonly PaymentRow['status'][] = ['paid', 'refunded', 'partially_refunded'];
+
+export function isSettledPayment(status: PaymentRow['status']): boolean {
+  return SETTLED_PAYMENT_STATUSES.includes(status);
+}
 
 export function verifyHmacSignature(rawBody: string, signature: string | null, secret: string): boolean {
   if (!signature) return false;
@@ -64,6 +72,7 @@ export function toPaymentDto(row: PaymentRow): PaymentDto {
     amount: row.amount,
     paidAt: row.paidAt ? row.paidAt.toISOString() : null,
     expiresAt: row.expiresAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
     reference: row.reference,
     presentation: toPaymentPresentationDto(row.method, row.payload),
   };
@@ -100,50 +109,165 @@ export async function listPaymentsForOrder(exec: Executor, orderId: string): Pro
   return exec.select().from(payments).where(eq(payments.orderId, orderId)).orderBy(desc(payments.createdAt));
 }
 
+async function closePendingAttempt(
+  exec: Executor,
+  paymentGateway: PaymentGateway,
+  attempt: PaymentRow,
+  reason: string,
+  options: { requireProviderCancel?: boolean; providerCancel?: boolean } = {},
+): Promise<boolean> {
+  if (attempt.status !== 'pending') return true;
+
+  const shouldCancelProvider = options.providerCancel ?? true;
+  let providerCancelConfirmed = false;
+  if (shouldCancelProvider && paymentGateway.cancelCharge) {
+    let cancelled = false;
+    try {
+      cancelled = await paymentGateway.cancelCharge({
+        gatewayRef: attempt.gatewayRef,
+        reason,
+      });
+    } catch (error) {
+      if (options.requireProviderCancel) {
+        throw new AppError('PAYMENT_ERROR', 'Gateway gagal membatalkan tagihan sebelumnya.', {
+          hint: 'Coba lagi setelah tagihan lama kedaluwarsa.',
+          details: { message: (error as Error).message },
+        });
+      }
+    }
+    providerCancelConfirmed = cancelled;
+    if (!cancelled && options.requireProviderCancel) {
+      throw new AppError('PAYMENT_ERROR', 'Gateway gagal membatalkan tagihan sebelumnya.', {
+        hint: 'Coba lagi setelah tagihan lama kedaluwarsa.',
+      });
+    }
+  } else if (options.requireProviderCancel) {
+    throw new AppError(
+      'INVALID_STATE',
+      `Gateway "${paymentGateway.name}" tidak bisa membatalkan tagihan lama yang masih aktif.`,
+      { hint: 'Tunggu tagihan lama kedaluwarsa sebelum membuat metode pembayaran baru.' },
+    );
+  }
+
+  const closed = await exec
+    .update(payments)
+    .set({ status: 'expired', updatedAt: new Date() })
+    .where(and(eq(payments.id, attempt.id), eq(payments.status, 'pending')))
+    .returning({ id: payments.id });
+  if (closed.length === 0) return false;
+
+  await recordAudit(exec, {
+    actor: { type: 'system', label: 'payment-lifecycle' },
+    entity: 'payment',
+    entityId: attempt.id,
+    action: 'payment_attempt_closed',
+    before: { status: attempt.status, gatewayRef: attempt.gatewayRef },
+    after: { status: 'expired', reason, providerCancelConfirmed },
+  });
+  return true;
+}
+
 /**
- * Membuat tagihan. Bila sudah ada tagihan pending yang masih berlaku,
- * tagihan itu dikembalikan (idempoten) — tidak menumpuk tagihan ganda.
+ * Membuat tagihan baru untuk sebuah order.
+ *
+ * Invarian:
+ * - Maksimal satu attempt `pending` yang masih berlaku per order.
+ * - Attempt lama tidak dihapus; barisnya dipertahankan sebagai histori.
+ * - Dua request bersamaan diserialisasi dengan lock baris order.
  */
 export async function createPaymentForOrder(
   exec: Executor,
   order: PayableOrder,
   options: { method?: PaymentMethod } = {},
 ): Promise<{ payment: PaymentRow; instructions: PaymentInstructionsDto }> {
-  const existing = await getLatestPaymentForOrder(exec, order.id);
-  if (existing && existing.status === 'pending' && existing.expiresAt.getTime() > Date.now()) {
-    return { payment: existing, instructions: toInstructionsDto(existing) };
-  }
-
-  const method = options.method ?? existing?.method ?? 'qris';
   const paymentGateway = getPaymentGateway();
-  assertPaymentMethodAllowed(paymentGateway, method);
-  const expiresAt = order.holdExpiresAt ?? new Date(Date.now() + 10 * 60_000);
-  const charge = await paymentGateway.createCharge({
-    orderId: order.id,
-    orderNo: order.orderNo,
-    amount: order.total,
-    method,
-    expiresAt,
-    customerName: '',
-  });
+  if (options.method) assertPaymentMethodAllowed(paymentGateway, options.method);
 
-  const [payment] = await exec
-    .insert(payments)
-    .values({
+  return exec.transaction(async (tx) => {
+    // Kunci order agar regenerate bersamaan tidak membuat dua tagihan aktif.
+    await tx.execute(sql`SELECT id FROM orders WHERE id = ${order.id} FOR UPDATE`);
+
+    const attempts = await listPaymentsForOrder(tx, order.id);
+    const now = Date.now();
+    const activeAttempts: PaymentRow[] = [];
+
+    for (const attempt of attempts) {
+      if (attempt.status !== 'pending') continue;
+      if (attempt.expiresAt.getTime() <= now) {
+        await closePendingAttempt(tx, paymentGateway, attempt, 'payment_expired', {
+          providerCancel: false,
+        });
+        continue;
+      }
+      activeAttempts.push(attempt);
+    }
+
+    const active = activeAttempts[0] ?? null;
+
+    // Data lama bisa memiliki lebih dari satu pending; pertahankan yang terbaru
+    // dan tutup sisanya sebagai histori.
+    for (const duplicate of activeAttempts.slice(1)) {
+      await closePendingAttempt(tx, paymentGateway, duplicate, 'duplicate_active_attempt');
+    }
+
+    const latest = attempts[0] ?? null;
+    const method = options.method ?? active?.method ?? latest?.method ?? 'qris';
+    assertPaymentMethodAllowed(paymentGateway, method);
+
+    if (active) {
+      if (!options.method || options.method === active.method) {
+        return { payment: active, instructions: toInstructionsDto(active) };
+      }
+      // Pengguna meminta metode lain. Tagihan lama wajib ditutup lebih dulu
+      // agar tidak ada dua tagihan aktif.
+      await closePendingAttempt(tx, paymentGateway, active, 'payment_method_changed', {
+        requireProviderCancel: true,
+      });
+    }
+
+    const expiresAt = order.holdExpiresAt ?? new Date(now + 10 * 60_000);
+    const charge = await paymentGateway.createCharge({
       orderId: order.id,
-      gatewayRef: charge.gatewayRef,
-      method,
-      status: 'pending',
+      orderNo: order.orderNo,
       amount: order.total,
-      reference: charge.reference,
-      instructions: charge.instructions,
-      payload: charge.payload,
-      expiresAt: charge.expiresAt,
-    })
-    .returning();
+      method,
+      expiresAt,
+      customerName: '',
+    });
 
-  if (!payment) throw new AppError('PAYMENT_ERROR', 'Gagal membuat tagihan pembayaran.');
-  return { payment, instructions: toInstructionsDto(payment) };
+    const [payment] = await tx
+      .insert(payments)
+      .values({
+        orderId: order.id,
+        gatewayRef: charge.gatewayRef,
+        method,
+        status: 'pending',
+        amount: order.total,
+        reference: charge.reference,
+        instructions: charge.instructions,
+        payload: charge.payload,
+        expiresAt: charge.expiresAt,
+      })
+      .returning();
+
+    if (!payment) throw new AppError('PAYMENT_ERROR', 'Gagal membuat tagihan pembayaran.');
+
+    await recordAudit(tx, {
+      actor: { type: 'system', label: 'payment-lifecycle' },
+      entity: 'payment',
+      entityId: payment.id,
+      action: 'payment_attempt_created',
+      after: {
+        orderNo: order.orderNo,
+        gatewayRef: payment.gatewayRef,
+        method: payment.method,
+        amount: payment.amount,
+        attempt: attempts.length + 1,
+      },
+    });
+
+    return { payment, instructions: toInstructionsDto(payment) };
+  });
 }
 
 /** Batas pembayaran parsial per invoice/order (ADR 0002 O4, ADR 0004 T1). */
@@ -217,12 +341,16 @@ export async function recordPartialPayment(
   });
 }
 
+/**
+ * Menandai payment lunas. Status final seperti `refunded` tidak boleh
+ * dibangkitkan kembali menjadi `paid` oleh event terlambat.
+ */
 export async function markPaymentPaid(
   exec: Executor,
   paymentId: string,
   options: { paidAt?: Date; payload?: Record<string, unknown> } = {},
-): Promise<void> {
-  await exec
+): Promise<boolean> {
+  const updated = await exec
     .update(payments)
     .set({
       status: 'paid',
@@ -230,15 +358,31 @@ export async function markPaymentPaid(
       updatedAt: new Date(),
       ...(options.payload ? { payload: options.payload } : {}),
     })
-    .where(eq(payments.id, paymentId));
+    .where(and(eq(payments.id, paymentId), notInArray(payments.status, [...SETTLED_PAYMENT_STATUSES])))
+    .returning({ id: payments.id });
+  return updated.length > 0;
 }
 
+/**
+ * Mengubah status non-final. Payment yang sudah `paid`/`refunded` tidak
+ * diturunkan oleh event webhook terlambat.
+ */
 export async function markPaymentStatus(
   exec: Executor,
   paymentId: string,
   status: PaymentRow['status'],
-): Promise<void> {
-  await exec.update(payments).set({ status, updatedAt: new Date() }).where(eq(payments.id, paymentId));
+): Promise<boolean> {
+  const isRefundTransition = status === 'refunded' || status === 'partially_refunded';
+  const guard = isRefundTransition
+    ? inArray(payments.status, ['paid', 'partially_refunded'])
+    : notInArray(payments.status, [...SETTLED_PAYMENT_STATUSES]);
+
+  const updated = await exec
+    .update(payments)
+    .set({ status, updatedAt: new Date() })
+    .where(and(eq(payments.id, paymentId), guard))
+    .returning({ id: payments.id });
+  return updated.length > 0;
 }
 
 /** true bila event ini belum pernah diproses (insert berhasil). */

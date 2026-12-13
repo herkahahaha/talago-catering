@@ -37,7 +37,7 @@ language: id-ID
 | `delivery` | `delivery_windows`, `deliveries` | jendela antar, stop, status kirim |
 | `customers` | `customers`, `addresses`, `guest_sessions`, `service_zones` | sesi tamu, zona, data pelanggan |
 | `orders` | `orders`, `order_items`, `idempotency_keys`, `order_notes_internal` | siklus hidup order, idempotensi, produksi |
-| `payments` | `payments`, `webhook_events` | tagihan, gateway adapter, dedupe webhook |
+| `payments` | `payments`, `webhook_events` | tagihan + histori attempt, gateway adapter, dedupe webhook |
 | `refunds` | `refunds` | kebijakan refund manual |
 | `checkout` | — (orkestrasi) | checkout tamu, webhook, pembatalan, order admin |
 | `auth` | `staff_users`, `staff_sessions`, `otp_challenges` | login staf, sesi, OTP adaptif |
@@ -99,6 +99,12 @@ GET  /orders/{token}      → tautan status (token mentah tidak disimpan; hanya 
 POST /orders/{id}/payment-retry → tagihan baru selama hold berlaku
 POST /orders/{id}/cancel  → sebelum cut-off; refund diantrekan bila sudah lunas
 ```
+
+Regenerate tagihan memakai lock baris order: attempt `pending` yang masih berlaku dikembalikan
+apa adanya, attempt kedaluwarsa ditutup sebagai `expired`, lalu attempt baru dibuat. Baris payment
+lama tidak dihapus sehingga histori attempt tetap tersedia untuk audit/rekonsiliasi. Pembatalan
+order menutup attempt `pending` dan mengubah attempt `paid` menjadi `refunded` dengan satu refund
+`queued`; webhook yang datang setelah pembatalan tidak menggandakan refund.
 
 Hold 10 menit dihitung dari `hold_expires_at`. Tidak ada job yang wajib berjalan agar kapasitas
 benar: setiap reservasi baru membersihkan hold kedaluwarsa tanggal tersebut lebih dulu.

@@ -186,6 +186,8 @@ export interface PaymentDto {
   amount: number;
   paidAt: string | null;
   expiresAt: string;
+  /** Waktu attempt dibuat; dipakai UI histori attempt. */
+  createdAt: string;
   reference: string | null;
   presentation: PaymentPresentationDto;
 }
@@ -358,6 +360,8 @@ export interface InternalNoteDto {
 
 export interface AdminOrderDetailDto {
   order: OrderDto;
+  /** Seluruh payment attempt, terbaru lebih dulu; histori tidak dihapus saat regenerate. */
+  paymentAttempts: PaymentDto[];
   internalNotes: InternalNoteDto[];
   refunds: RefundDto[];
 }

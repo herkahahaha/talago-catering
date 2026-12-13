@@ -21,12 +21,18 @@ import {
   getCustomersByIds,
   searchCustomerIds,
 } from '../customers/index';
-import { getLatestPaymentForOrder, getPaymentGateway, toPaymentDto } from '../payments/index';
+import {
+  getLatestPaymentForOrder,
+  getPaymentGateway,
+  listPaymentsForOrder,
+  toPaymentDto,
+} from '../payments/index';
 import { getDeliveryByOrderId, getWindowById, getWindowsByDates } from '../delivery/index';
 import { listAudit } from '../audit/index';
 import { getDayRow, toDaySummary } from '../capacity/index';
 import { signOrderViewToken, verifyOrderViewToken } from '../../lib/view-token';
 import type { OrderRow } from './service';
+import { canCancel } from './state';
 
 const TIMELINE_ACTIONS = new Set([
   'order_created',
@@ -67,8 +73,7 @@ export async function buildOrderDto(exec: Executor, order: OrderRow): Promise<Or
     holdActive &&
     gateway.capabilities.methods.includes(payment?.method ?? 'qris') &&
     (!payment || payment.status !== 'pending' || payment.expiresAt.getTime() <= now);
-  const canCancelOrder =
-    order.status !== 'expired' && order.status !== 'cancelled_refunded' && !cutoffPassed;
+  const canCancelOrder = canCancel(order.status) && !cutoffPassed;
   const window = order.deliveryWindowId ? await getWindowById(exec, order.deliveryWindowId) : null;
   const delivery = await getDeliveryByOrderId(exec, order.id);
   const audit = await listAudit(exec, { entity: 'order', entityId: order.id, limit: 100 });
@@ -334,7 +339,8 @@ export async function getAdminOrderDetail(exec: Executor, orderId: string): Prom
   if (!row) throw new AppError('NOT_FOUND', 'Order tidak ditemukan.');
   const order = await buildOrderDto(exec, row);
   const notes = await getInternalNotes(exec, orderId);
-  return { order, internalNotes: notes, refunds: [] };
+  const paymentAttempts = (await listPaymentsForOrder(exec, orderId)).map(toPaymentDto);
+  return { order, paymentAttempts, internalNotes: notes, refunds: [] };
 }
 
 export async function listOrdersByIds(exec: Executor, ids: string[]): Promise<OrderRow[]> {

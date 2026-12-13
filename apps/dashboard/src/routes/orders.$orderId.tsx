@@ -1,7 +1,7 @@
 import { For, Show, createSignal } from 'solid-js';
 import { Link, createFileRoute } from '@tanstack/solid-router';
 import { useQuery, useQueryClient } from '@tanstack/solid-query';
-import type { AdminOrderDetailDto, OrderStatus } from '@catering/contracts';
+import type { AdminOrderDetailDto, OrderStatus, PaymentDto } from '@catering/contracts';
 import { ORDER_STATUS_LABELS } from '@catering/contracts';
 import { ArrowLeft, CircleAlert, ReceiptText, StickyNote, UserRound } from 'lucide-solid';
 import { AppShell } from '~/components/AppShell';
@@ -37,6 +37,26 @@ const nextActions: Partial<Record<OrderStatus, { status: OrderStatus; label: str
   in_production: { status: 'out_for_delivery', label: 'Kirim pesanan' },
   out_for_delivery: { status: 'delivered', label: 'Tandai selesai' },
 };
+
+function paymentInstrumentLabel(payment: PaymentDto): string {
+  const presentation = payment.presentation;
+  switch (presentation.type) {
+    case 'qris':
+      return (presentation.qrPayload ?? presentation.qrImageUrl)
+        ? `QRIS · ${presentation.qrPayload ?? 'gambar QR tersedia'}`
+        : `QRIS · ${payment.reference ?? '—'}`;
+    case 'virtual_account':
+      return [presentation.bankName, presentation.accountNumber ?? payment.reference]
+        .filter(Boolean)
+        .join(' · ');
+    case 'redirect':
+      return presentation.checkoutUrl;
+    case 'cash':
+      return 'Tunai / dicatat manual';
+    default:
+      return payment.reference ?? '—';
+  }
+}
 
 function OrderDetailPage() {
   const params = Route.useParams();
@@ -251,9 +271,18 @@ function OrderDetailPage() {
                       <dl class="grid gap-4 sm:grid-cols-2">
                         <div class="grid gap-1">
                           <dt class="text-muted-foreground text-xs">Metode &amp; status</dt>
-                          <dd class="text-sm">
-                            {payment().method.toUpperCase()} · {payment().status}
+                          <dd class="flex flex-wrap items-center gap-2 text-sm">
+                            <span>
+                              {payment().method.toUpperCase()} · {payment().status}
+                            </span>
+                            <Show when={payment().presentation.isSimulation}>
+                              <Badge variant="secondary">simulasi</Badge>
+                            </Show>
                           </dd>
+                        </div>
+                        <div class="grid gap-1">
+                          <dt class="text-muted-foreground text-xs">Instrumen</dt>
+                          <dd class="truncate text-sm">{paymentInstrumentLabel(payment())}</dd>
                         </div>
                         <div class="grid gap-1">
                           <dt class="text-muted-foreground text-xs">Referensi gateway</dt>
@@ -266,11 +295,49 @@ function OrderDetailPage() {
                           <dd class="text-sm tabular-nums">{rp(payment().amount)}</dd>
                         </div>
                         <div class="grid gap-1">
+                          <dt class="text-muted-foreground text-xs">Dibuat</dt>
+                          <dd class="text-sm">{formatDateTime(payment().createdAt)}</dd>
+                        </div>
+                        <div class="grid gap-1">
                           <dt class="text-muted-foreground text-xs">Dibayar</dt>
                           <dd class="text-sm">{formatDateTime(payment().paidAt)}</dd>
                         </div>
                       </dl>
                     )}
+                  </Show>
+
+                  <Show when={data().paymentAttempts.length > 1}>
+                    <Separator class="my-4" />
+                    <p class="mb-2 text-sm font-medium">Histori attempt pembayaran</p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow class="hover:bg-transparent">
+                          <TableHead>Dibuat</TableHead>
+                          <TableHead>Metode</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead class="text-right">Nominal</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        <For each={data().paymentAttempts}>
+                          {(attempt) => (
+                            <TableRow>
+                              <TableCell class="text-xs">{formatDateTime(attempt.createdAt)}</TableCell>
+                              <TableCell class="text-xs">{attempt.method.toUpperCase()}</TableCell>
+                              <TableCell class="text-xs">
+                                {attempt.status}
+                                <Show when={attempt.presentation.isSimulation}>
+                                  <span class="text-muted-foreground"> · simulasi</span>
+                                </Show>
+                              </TableCell>
+                              <TableCell class="text-right text-xs tabular-nums">
+                                {rp(attempt.amount)}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </For>
+                      </TableBody>
+                    </Table>
                   </Show>
 
                   <Show when={data().refunds.length > 0}>

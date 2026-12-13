@@ -17,10 +17,10 @@ Branch: `feat/doku-payment-gateway`
 - [x] Tambahkan capability-based policy gate sebelum charge.
 - [x] Tambahkan policy layer untuk capability provider.
 - [x] Hapus scaffold DOKU lama yang berisi asumsi endpoint/signature.
-- [ ] Jalankan lint/typecheck/test untuk memvalidasi refactor.
+- [x] Jalankan lint/typecheck/test untuk memvalidasi refactor.
 - [x] Tambahkan `PaymentPresentationDto` dan mapper method-specific yang backward-compatible.
 - [x] Ekspos action availability order/payment dari server.
-- [ ] Tambahkan test kontrak untuk presentation mapper dan action availability.
+- [x] Tambahkan test kontrak untuk presentation mapper dan action availability.
 
 
 

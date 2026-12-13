@@ -12,7 +12,7 @@ import {
   type Partition,
 } from '../capacity/index';
 import { createDeliveryForOrder, reserveStop, releaseStop } from '../delivery/index';
-import { partitionForSource } from './state';
+import { canCancel, partitionForSource } from './state';
 import { recordAudit } from '../audit/index';
 import { enqueueNotification } from '../notifications/index';
 import { getCustomerById } from '../customers/index';
@@ -402,6 +402,11 @@ export async function cancelOrderState(
   if (fresh.status === 'expired') {
     throw new AppError('INVALID_STATE', 'Order sudah kedaluwarsa dan tidak bisa dibatalkan.', {
       hint: 'Porsi sudah dilepas kembali ke kapasitas.',
+    });
+  }
+  if (!canCancel(fresh.status)) {
+    throw new AppError('INVALID_STATE', `Order berstatus "${fresh.status}" tidak bisa dibatalkan.`, {
+      hint: 'Pembatalan hanya tersedia sebelum produksi selesai.',
     });
   }
 

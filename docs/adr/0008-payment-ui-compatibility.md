@@ -139,10 +139,21 @@ Sudah diimplementasikan secara additive:
 - Field `presentation` pada `PaymentDto` dan `PaymentInstructionsDto`, tanpa menghapus field legacy.
 - `OrderDto.availableActions` untuk simulasi, regenerate, dan pembatalan berdasarkan state order/payment, hold, cutoff, gateway, dan environment.
 
-Belum diimplementasikan atau diverifikasi:
-- Regenerate attempt yang aman terhadap concurrency serta pembatalan attempt lama di provider.
-- Test kontrak dan integrasi frontend.
-- Lint, typecheck, test, dan build.
+Ditambahkan setelah review:
+- Regenerate attempt aman terhadap concurrency: lock baris order, attempt aktif dikembalikan
+  apa adanya, attempt kedaluwarsa ditutup, dan histori attempt tidak dihapus.
+- Gateway contract memiliki `cancelCharge?()` opsional; mock mengimplementasikannya. Adapter yang
+  belum mendukung pembatalan tidak dipaksa mengklaim tagihan lama sudah batal.
+- Pembatalan order menutup attempt `pending`, merefund attempt `paid` sekali, dan menjaga agar
+  webhook terlambat tidak menggandakan refund atau menurunkan status final.
+- `PaymentDto.createdAt` dan `AdminOrderDetailDto.paymentAttempts` untuk menampilkan histori
+  attempt di dashboard.
+- Halaman status storefront memakai `availableActions` dari server dan `payment.presentation`
+  untuk merender instrumen QRIS/VA/redirect/cash.
+- Test unit mapper presentation dan test integrasi lifecycle/regenerate/cancel tersedia.
+
+Belum diverifikasi:
+- Uji browser/manual dan sandbox gateway nyata (di luar mock).
 
 ## 7. Non-goals
 

@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { PaymentGateway, ChargeInput, ChargeResult } from '../types';
+import type { PaymentGateway, ChargeInput, ChargeResult, CancelChargeInput } from '../types';
 import { getEnv } from '../../../../env';
 
 export class MockPaymentGateway implements PaymentGateway {
@@ -11,6 +11,15 @@ export class MockPaymentGateway implements PaymentGateway {
     supportsWebhook: true,
     supportsIdempotency: true,
   };
+
+  /**
+   * Mock tidak menyimpan state tagihan di luar database internal, jadi
+   * penutupan attempt cukup dikonfirmasi di sini. Pemanggil tetap wajib
+   * memperbarui baris payment agar histori attempt konsisten.
+   */
+  async cancelCharge(_input: CancelChargeInput): Promise<boolean> {
+    return true;
+  }
 
   async createCharge(input: ChargeInput): Promise<ChargeResult> {
     const gatewayRef = `MOCK-${input.orderNo}-${randomBytes(3).toString('hex').toUpperCase()}`;

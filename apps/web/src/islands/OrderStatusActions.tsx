@@ -1,31 +1,38 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
-import type { OrderStatus } from '@catering/contracts';
+import type { OrderAvailableActionsDto } from '@catering/contracts';
 import { apiFetch, ClientError } from '../lib/client';
 import { countdown } from '../lib/format';
 
 interface Props {
   orderId: string;
   token: string;
-  status: OrderStatus;
-  gatewayRef: string | null;
+  pendingPayment: boolean;
   holdExpiresAt: string | null;
+  /** Batas waktu instrumen pembayaran; terpisah dari hold order (ADR 0008 D2). */
+  paymentExpiresAt: string | null;
+  gatewayRef: string | null;
+  /** Otorisasi UX dari server; endpoint tetap memvalidasi ulang state. */
+  availableActions: OrderAvailableActionsDto;
   orderNo: string;
 }
 
 export default function OrderStatusActions(props: Props) {
   const [busy, setBusy] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  const [remaining, setRemaining] = createSignal(countdown(props.holdExpiresAt));
+  const [holdRemaining, setHoldRemaining] = createSignal(countdown(props.holdExpiresAt));
+  const [paymentRemaining, setPaymentRemaining] = createSignal(countdown(props.paymentExpiresAt));
 
   onMount(() => {
-    const timer = window.setInterval(() => setRemaining(countdown(props.holdExpiresAt)), 1000);
+    const timer = window.setInterval(() => {
+      setHoldRemaining(countdown(props.holdExpiresAt));
+      setPaymentRemaining(countdown(props.paymentExpiresAt));
+    }, 1000);
     onCleanup(() => window.clearInterval(timer));
   });
 
-  const canCancel = () =>
-    props.status === 'pending_payment' || props.status === 'paid' || props.status === 'paid_after_expiry';
-  const canPay = () => props.status === 'pending_payment' && Boolean(props.gatewayRef);
-  const isDev = import.meta.env.DEV;
+  const canSimulate = () => props.availableActions.canSimulatePayment;
+  const canRegenerate = () => props.availableActions.canRegeneratePayment;
+  const canCancel = () => props.availableActions.canCancelOrder;
 
   async function simulatePayment() {
     if (!props.gatewayRef) return;
@@ -77,14 +84,21 @@ export default function OrderStatusActions(props: Props) {
 
   return (
     <div style="display: grid; gap: 0.6rem; margin-top: 1rem">
-      <Show when={props.status === 'pending_payment'}>
+      <Show when={props.pendingPayment && props.holdExpiresAt}>
         <div class="alert alert-warn" style="display: flex; justify-content: space-between; gap: 1rem">
           <span>Sisa waktu hold</span>
-          <span class="countdown">{remaining()}</span>
+          <span class="countdown">{holdRemaining()}</span>
         </div>
       </Show>
 
-      <Show when={canPay() && isDev}>
+      <Show when={props.paymentExpiresAt && canSimulate()}>
+        <div class="alert alert-warn" style="display: flex; justify-content: space-between; gap: 1rem">
+          <span>Tagihan berlaku sampai</span>
+          <span class="countdown">{paymentRemaining()}</span>
+        </div>
+      </Show>
+
+      <Show when={canSimulate()}>
         <button
           type="button"
           class="btn btn-primary"
@@ -95,7 +109,7 @@ export default function OrderStatusActions(props: Props) {
         </button>
       </Show>
 
-      <Show when={props.status === 'pending_payment'}>
+      <Show when={canRegenerate()}>
         <button
           type="button"
           class="btn btn-ghost"

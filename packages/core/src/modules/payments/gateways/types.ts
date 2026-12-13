@@ -36,10 +36,21 @@ export interface PaymentNotification {
   paidAt?: string;
 }
 
+export interface CancelChargeInput {
+  gatewayRef: string;
+  reason: string;
+}
+
 export interface PaymentGateway {
   readonly name: string;
   readonly capabilities: PaymentGatewayCapabilities;
   createCharge(input: ChargeInput): Promise<ChargeResult>;
+  /**
+   * Menutup tagihan yang masih aktif sebelum membuat attempt baru.
+   * Opsional: adapter yang belum mendukung pembatalan harus dibiarkan
+   * tanpa implementasi agar service tidak mengklaim tagihan sudah batal.
+   */
+  cancelCharge?(input: CancelChargeInput): Promise<boolean>;
   verifyWebhook(rawBody: string, signature: string | null): boolean;
   normalizeWebhook?(rawBody: string, signature: string | null): PaymentNotification;
 }
