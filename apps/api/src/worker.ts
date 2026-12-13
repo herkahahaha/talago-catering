@@ -75,14 +75,14 @@ export async function startWorker(): Promise<void> {
   await boss.work('payment-reconciliation', async (jobs) => {
     void jobs;
     const summary = await resumePendingCharges(db, { limit: 20 });
-    if (summary.scanned > 0) log('rekonsiliasi charge selesai', summary);
+    if (summary.scanned > 0) log('rekonsiliasi charge selesai', { ...summary });
   });
 
   await boss.work('refund-reconciliation', async (jobs) => {
     void jobs;
     const summary = await reconcileCompletedRefunds(db, { limit: 50 });
     if (summary.scannedCompleted > 0 || summary.queuedAwaitingManualAction > 0) {
-      log('rekonsiliasi refund selesai', summary);
+      log('rekonsiliasi refund selesai', { ...summary });
     }
   });
 
