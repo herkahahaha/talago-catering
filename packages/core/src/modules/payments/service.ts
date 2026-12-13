@@ -11,6 +11,7 @@ import { XenditPaymentGateway } from './gateways/xendit';
 import { MidtransPaymentGateway } from './gateways/midtrans';
 import { DokuPaymentGateway } from './gateways/doku';
 import { assertPaymentMethodAllowed } from './policy';
+import { toPaymentPresentationDto } from './presentation';
 /** Bentuk minimal order yang dibutuhkan modul payment (tanpa impor modul order). */
 export interface PayableOrder {
   id: string;
@@ -64,6 +65,7 @@ export function toPaymentDto(row: PaymentRow): PaymentDto {
     paidAt: row.paidAt ? row.paidAt.toISOString() : null,
     expiresAt: row.expiresAt.toISOString(),
     reference: row.reference,
+    presentation: toPaymentPresentationDto(row.method, row.payload),
   };
 }
 
@@ -75,6 +77,7 @@ export function toInstructionsDto(row: PaymentRow): PaymentInstructionsDto {
     expiresAt: row.expiresAt.toISOString(),
     reference: row.reference ?? row.gatewayRef,
     instructions: row.instructions ?? '',
+    presentation: toPaymentPresentationDto(row.method, row.payload),
   };
 }
 

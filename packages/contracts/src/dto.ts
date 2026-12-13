@@ -124,7 +124,7 @@ export interface ServiceAreaDto {
   message: string;
 }
 
-/* ── order ───────────────────────────────────────────────────────────── */
+/* ── order & payment ─────────────────────────────────────────────────── */
 
 export interface OrderItemDto {
   menuItemId: string;
@@ -134,14 +134,48 @@ export interface OrderItemDto {
   lineTotal: number;
 }
 
+/**
+ * Bentuk instrumen pembayaran yang sudah dinormalisasi untuk UI.
+ * Field spesifik instrumen nullable karena tidak semua provider/channel
+ * menyediakan QR image, nama bank, atau URL checkout.
+ */
+export type PaymentPresentationDto =
+  | {
+      type: 'qris';
+      qrPayload: string | null;
+      qrImageUrl: string | null;
+      isSimulation: boolean;
+    }
+  | {
+      type: 'virtual_account';
+      bankName: string | null;
+      accountNumber: string | null;
+      isSimulation: boolean;
+    }
+  | {
+      type: 'redirect';
+      checkoutUrl: string;
+      isSimulation: boolean;
+    }
+  | {
+      type: 'cash';
+      isSimulation: boolean;
+    }
+  | {
+      type: 'generic';
+      isSimulation: boolean;
+    };
+
 export interface PaymentInstructionsDto {
   gatewayRef: string;
   method: PaymentMethod;
   amount: number;
   expiresAt: string;
-  /** QRIS payload / nomor VA / kode bayar. */
+  /** QRIS payload / nomor VA / kode bayar. Field lama dipertahankan untuk kompatibilitas. */
   reference: string;
   instructions: string;
+  /** Detail instrumen ternormalisasi; consumer lama dapat tetap memakai field di atas. */
+  presentation: PaymentPresentationDto;
 }
 
 export interface PaymentDto {
@@ -153,6 +187,7 @@ export interface PaymentDto {
   paidAt: string | null;
   expiresAt: string;
   reference: string | null;
+  presentation: PaymentPresentationDto;
 }
 
 export interface OrderTimelineEntryDto {
