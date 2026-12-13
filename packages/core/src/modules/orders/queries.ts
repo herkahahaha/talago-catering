@@ -10,6 +10,7 @@ import type {
   OrderTimelineEntryDto,
 } from '@catering/contracts';
 import type { OrderStatus } from '@catering/contracts';
+import { isProduction } from '../../env';
 import { orderItems, orderNotesInternal, orders } from './schema';
 import type { Executor } from '../../db/client';
 import { AppError, hashToken } from '../../lib/ids';
@@ -20,7 +21,7 @@ import {
   getCustomersByIds,
   searchCustomerIds,
 } from '../customers/index';
-import { getLatestPaymentForOrder, toPaymentDto } from '../payments/index';
+import { getLatestPaymentForOrder, getPaymentGateway, toPaymentDto } from '../payments/index';
 import { getDeliveryByOrderId, getWindowById, getWindowsByDates } from '../delivery/index';
 import { listAudit } from '../audit/index';
 import { getDayRow, toDaySummary } from '../capacity/index';
@@ -48,6 +49,24 @@ export async function buildOrderDto(exec: Executor, order: OrderRow): Promise<Or
     .orderBy(asc(orderItems.createdAt));
 
   const payment = await getLatestPaymentForOrder(exec, order.id);
+  const now = Date.now();
+  const day = await getDayRow(exec, order.serviceDate);
+  const cutoffPassed = day ? day.cutOffAt.getTime() <= now : false;
+  const gateway = getPaymentGateway();
+  const holdActive = order.holdExpiresAt !== null && order.holdExpiresAt.getTime() > now;
+  const canSimulatePayment =
+    payment !== null &&
+    payment.status === 'pending' &&
+    payment.expiresAt.getTime() > now &&
+    gateway.name === 'mock' &&
+    !isProduction();
+  const canRegeneratePayment =
+    order.status === 'pending_payment' &&
+    holdActive &&
+    gateway.capabilities.methods.includes(payment?.method ?? 'qris') &&
+    (!payment || payment.status !== 'pending' || payment.expiresAt.getTime() <= now);
+  const canCancelOrder =
+    order.status !== 'expired' && order.status !== 'cancelled_refunded' && !cutoffPassed;
   const window = order.deliveryWindowId ? await getWindowById(exec, order.deliveryWindowId) : null;
   const delivery = await getDeliveryByOrderId(exec, order.id);
   const audit = await listAudit(exec, { entity: 'order', entityId: order.id, limit: 100 });
@@ -102,6 +121,7 @@ export async function buildOrderDto(exec: Executor, order: OrderRow): Promise<Or
       status: delivery ? (delivery.status as OrderDto['delivery']['status']) : null,
     },
     payment: payment ? toPaymentDto(payment) : null,
+    availableActions: { canCancelOrder, canSimulatePayment, canRegeneratePayment },
     notes: order.notes,
     timeline,
   };

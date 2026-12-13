@@ -196,6 +196,12 @@ export interface OrderTimelineEntryDto {
   note: string | null;
 }
 
+export interface OrderAvailableActionsDto {
+  canCancelOrder: boolean;
+  canSimulatePayment: boolean;
+  canRegeneratePayment: boolean;
+}
+
 export interface OrderDto {
   id: string;
   orderNo: string;
@@ -218,6 +224,8 @@ export interface OrderDto {
     status: DeliveryStatus | null;
   };
   payment: PaymentDto | null;
+  /** Petunjuk UX dari server; setiap action tetap divalidasi ulang oleh endpoint. */
+  availableActions?: OrderAvailableActionsDto;
   notes: string | null;
   timeline: OrderTimelineEntryDto[];
 }
