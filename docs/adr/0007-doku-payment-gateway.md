@@ -89,7 +89,7 @@ Aturan domain/regulasi (metode yang boleh digunakan, batas transaksi, kelengkapa
 
 ### D6 — Tidak ada perubahan gateway default otomatis
 
-`mock` tetap menjadi default. DOKU hanya boleh aktif jika `PAYMENT_GATEWAY=doku`, adapter telah diimplementasikan dan diuji, serta seluruh konfigurasi wajib lolos validasi. Penambahan nilai `doku` pada env enum belum berarti adapter siap dipakai. Rollback operasional dilakukan dengan mengembalikan konfigurasi ke `mock`; pembayaran yang sudah dibuat oleh DOKU tetap perlu direkonsiliasi dan tidak boleh dianggap lunas hanya karena gateway diganti.
+`mock` tetap menjadi default. Registry dapat memilih adapter melalui `PAYMENT_GATEWAY`, tetapi adapter Xendit/Midtrans/DOKU saat ini masih placeholder dengan capability kosong dan tidak dapat membuat charge. DOKU baru boleh dipakai setelah implementasi, verifikasi, dan sandbox selesai. Penambahan nilai `doku` pada env enum bukan bukti adapter siap dipakai. Rollback operasional dilakukan dengan mengembalikan konfigurasi ke `mock`; pembayaran yang sudah dibuat oleh DOKU tetap perlu direkonsiliasi dan tidak boleh dianggap lunas hanya karena gateway diganti.
 
 ## 4. Invariants
 
