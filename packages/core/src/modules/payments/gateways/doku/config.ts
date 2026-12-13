@@ -53,7 +53,7 @@ export function getDokuConfig(): DokuConfig {
 
   const parsed = dokuConfigSchema.safeParse({
     apiBaseUrl: env.DOKU_API_BASE_URL,
-    tokenUrl: env.DOKU_TOKEN_URL ?? `${env.DOKU_API_BASE_URL.replace(/\\/$/, '')}/authorization/v1/access-token/b2b`,
+    tokenUrl: env.DOKU_TOKEN_URL ?? `${env.DOKU_API_BASE_URL.replace(/\/$/, '')}/authorization/v1/access-token/b2b`,
     clientId: env.DOKU_CLIENT_ID,
     clientSecret: env.DOKU_CLIENT_SECRET,
     merchantPrivateKey,
