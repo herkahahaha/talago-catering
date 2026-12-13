@@ -13,6 +13,8 @@ Branch: `feat/doku-payment-gateway`
 - [x] Pisahkan kontrak gateway ke `gateways/types.ts`.
 - [x] Pindahkan mock adapter ke `gateways/mock/index.ts`.
 - [x] Tambahkan boundary adapter Xendit, Midtrans, dan DOKU.
+- [x] Tambahkan registry provider berdasarkan `PAYMENT_GATEWAY`.
+- [x] Tambahkan capability-based policy gate sebelum charge.
 - [x] Tambahkan policy layer untuk capability provider.
 - [x] Hapus scaffold DOKU lama yang berisi asumsi endpoint/signature.
 - [ ] Jalankan lint/typecheck/test untuk memvalidasi refactor.
