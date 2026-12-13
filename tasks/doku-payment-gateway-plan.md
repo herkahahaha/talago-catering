@@ -11,7 +11,8 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - Kontrak `PaymentGateway` dan `PaymentGatewayCapabilities` berada di `gateways/types.ts`.
 - `MockPaymentGateway` berada di `gateways/mock/index.ts`.
 - Policy capability berada di `policy/`; service tidak lagi memiliki implementasi mock.
-- `getPaymentGateway()` saat ini hanya mengaktifkan `mock`; env enum mengenali `mock`, `midtrans`, `xendit`, dan `doku`, tetapi provider selain mock tetap ditolak sampai adapter siap.
+- Registry `getPaymentGateway()` sudah memilih adapter dari `PAYMENT_GATEWAY` untuk mock, Xendit, Midtrans, dan DOKU.
+- Xendit/Midtrans/DOKU masih placeholder dengan capability kosong; policy akan menolak metode pembayaran sampai implementasi adapter tersedia.
 - Domain `PaymentMethod` saat ini `qris | va | cash`.
 - `ChargeInput` memiliki `customerName`, tetapi service mengirim string kosong.
 - API webhook menerima `x-payment-signature` dan payload internal generik.
@@ -45,7 +46,8 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [ ] Rancang field checkout untuk memilih bank/channel; validasi dengan schema dan allowlist server.
 - [ ] Propagasikan nama customer yang benar dari checkout/order ke `ChargeInput`.
 - [ ] Tambahkan konfigurasi DOKU ke env schema dengan validasi kondisional saat `PAYMENT_GATEWAY=doku`.
-- [ ] Implementasikan provider registry/factory untuk adapter yang sudah lulus verifikasi; jangan aktifkan placeholder.
+- [x] Tambahkan provider registry/factory untuk mock, Xendit, Midtrans, dan DOKU.
+- [ ] Ganti placeholder dengan adapter yang sudah diverifikasi; jangan aktifkan provider sebelum acceptance.
 - [ ] Tambahkan migrasi DB baru jika enum/kolom domain memang perlu berubah.
 - [ ] Pastikan retry payment mempertahankan atau meminta channel baru secara eksplisit.
 
