@@ -8,8 +8,10 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 
 ## Baseline yang sudah ditemukan
 
-- `PaymentGateway` dan `MockPaymentGateway` berada di `packages/core/src/modules/payments/service.ts`.
-- `getPaymentGateway()` saat ini hanya mengaktifkan `mock`; env enum sudah menyebut `midtrans` dan `xendit`.
+- Kontrak `PaymentGateway` dan `PaymentGatewayCapabilities` berada di `gateways/types.ts`.
+- `MockPaymentGateway` berada di `gateways/mock/index.ts`.
+- Policy capability berada di `policy/`; service tidak lagi memiliki implementasi mock.
+- `getPaymentGateway()` saat ini hanya mengaktifkan `mock`; env enum mengenali `mock`, `midtrans`, `xendit`, dan `doku`, tetapi provider selain mock tetap ditolak sampai adapter siap.
 - Domain `PaymentMethod` saat ini `qris | va | cash`.
 - `ChargeInput` memiliki `customerName`, tetapi service mengirim string kosong.
 - API webhook menerima `x-payment-signature` dan payload internal generik.
@@ -18,6 +20,7 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 ## Prinsip implementasi
 
 1. Provider adapter tidak mengakses DB dan tidak mengubah state order.
+2. Domain/regulatory policy berada di `policy/`; adapter hanya mengekspos technical capabilities.
 2. Semua channel harus dipetakan ke kontrak domain yang eksplisit.
 3. Bank/wallet channel dikendalikan allowlist server, bukan nilai bebas dari client.
 4. Webhook memakai raw body + header provider asli; verifikasi selalu sebelum parsing dan mutasi DB.
@@ -42,7 +45,7 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [ ] Rancang field checkout untuk memilih bank/channel; validasi dengan schema dan allowlist server.
 - [ ] Propagasikan nama customer yang benar dari checkout/order ke `ChargeInput`.
 - [ ] Tambahkan konfigurasi DOKU ke env schema dengan validasi kondisional saat `PAYMENT_GATEWAY=doku`.
-- [ ] Tambahkan pemetaan `PAYMENT_GATEWAY=doku` di factory tanpa mengubah default `mock`.
+- [ ] Implementasikan provider registry/factory untuk adapter yang sudah lulus verifikasi; jangan aktifkan placeholder.
 - [ ] Tambahkan migrasi DB baru jika enum/kolom domain memang perlu berubah.
 - [ ] Pastikan retry payment mempertahankan atau meminta channel baru secara eksplisit.
 
