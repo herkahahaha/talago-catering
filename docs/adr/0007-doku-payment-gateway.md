@@ -1,0 +1,141 @@
+# ADR 0007 — Integrasi DOKU sebagai payment gateway adapter
+
+- **Status:** Diusulkan
+- **Tanggal:** 2026-12-13
+- **Pemilik keputusan:** Herka
+- **Berkaitan dengan:** [ADR 0002](0002-konversi-quotation-ke-po.md) (pembayaran parsial tetap di level domain), [ADR 0004](0004-tanpa-pembedaan-segmen-pembayaran.md) (tidak ada aturan pembayaran per segmen)
+- **Ruang lingkup:** Integrasi backend DOKU untuk Virtual Account, QRIS, dan e-wallet; tidak mencakup redesign checkout atau migrasi gateway produksi.
+
+> ADR ini berstatus **Diusulkan**. Isinya adalah rancangan perubahan dan rekomendasi teknis untuk direview, bukan keputusan yang sudah disetujui. Implementasi tidak boleh dianggap siap produksi sebelum keputusan terbuka dan verifikasi sandbox ditutup.
+
+## 1. Konteks
+
+Payment module saat ini menyediakan kontrak `PaymentGateway`, implementasi `MockPaymentGateway`, dan service pembayaran yang menyimpan hasil charge dalam model domain bersama.
+
+Kondisi baseline yang ditemukan pada `main`:
+
+- `PAYMENT_GATEWAY` menerima `mock`, `midtrans`, dan `xendit`, tetapi factory `getPaymentGateway()` baru mengembalikan mock.
+- `PaymentMethod` adalah `qris | va | cash`. Nilai ini juga digunakan oleh kontrak API dan kolom database; perubahan enum perlu ditinjau terhadap schema dan migrasi.
+- `ChargeInput` belum membawa pilihan bank/channel dan service saat ini meneruskan `customerName: ''`.
+- Webhook publik memakai kontrak generik `x-payment-signature` dan payload internal `WebhookPaymentInput`. Format header, signature, dan payload provider tidak boleh diasumsikan identik.
+- UI checkout dan halaman status sudah ada. Integrasi ini seharusnya mengubah backend dan kontrak seperlunya, bukan membangun checkout baru.
+
+Branch `feat/doku-payment-gateway` sudah memiliki file awal `packages/core/src/modules/payments/doku.ts`. File tersebut adalah scaffold eksploratif, belum tervalidasi terhadap seluruh kontrak resmi DOKU dan belum boleh dipakai sebagai implementasi produksi.
+
+## 2. Tujuan dan non-goals
+
+### Tujuan
+
+1. Menambahkan DOKU sebagai implementasi `PaymentGateway` tanpa SDK pihak ketiga.
+2. Memetakan channel provider ke model pembayaran domain yang stabil.
+3. Mendukung pembuatan charge untuk VA, QRIS, dan e-wallet sesuai channel yang diaktifkan pada akun merchant.
+4. Memverifikasi notifikasi DOKU menggunakan raw request body dan header asli sebelum normalisasi ke event internal.
+5. Mempertahankan idempotency, pencocokan nominal, deduplikasi event, audit, dan state transition yang sudah ada.
+6. Memudahkan rollback ke mock tanpa mengubah data historis pembayaran.
+
+### Non-goals
+
+- Mengganti payment gateway default produksi secara otomatis.
+- Mengubah alur checkout atau halaman status secara visual.
+- Mengimplementasikan refund otomatis DOKU pada fase pertama.
+- Menganggap semua bank atau wallet tersedia pada merchant tanpa konfirmasi channel aktif dari DOKU.
+- Menyimpan credential, private key, atau access token ke database maupun payload pembayaran.
+
+## 3. Rancangan yang diusulkan
+
+### D1 — DOKU mengikuti boundary PaymentGateway
+
+DOKU ditempatkan sebagai adapter di modul payments dan dipilih melalui factory berdasarkan `PAYMENT_GATEWAY=doku`. Adapter tidak boleh membuat transaksi DB atau mengubah state order secara langsung. Adapter hanya:
+- meminta token dan membuat charge ke API DOKU;
+- mengembalikan hasil dalam bentuk `ChargeResult`;
+- memverifikasi notifikasi provider dan menormalisasi event provider ke kontrak internal.
+
+Service pembayaran tetap menjadi pemilik penyimpanan payment, status, idempotency, dan relasi order.
+
+### D2 — Pisahkan payment method domain dari channel provider
+
+Nilai domain seperti `qris` dan `va` tetap generik. Kode channel DOKU (misalnya kode bank atau wallet) adalah detail provider, bukan nilai yang boleh tersebar ke UI dan database sebagai enum provider-specific.
+
+Pilihan channel yang diperlukan checkout harus masuk melalui kontrak input yang tervalidasi dan allowlist konfigurasi server. Jangan menerima arbitrary channel ID dari browser.
+
+**Keputusan terbuka:** `ewallet` belum ada pada `PAYMENT_METHODS`. Sebelum mendukung wallet di checkout, putuskan apakah:
+- menambahkan `ewallet` sebagai metode domain baru beserta migrasi/penyesuaian schema dan UI; atau
+- memodelkan pilihan channel melalui field terpisah dengan aturan domain yang eksplisit.
+
+Rekomendasi awal: metode domain tetap generik dan konsisten lintas provider; tambahkan `ewallet` hanya setelah dampak ke PostgreSQL enum, API, storefront, dashboard, retry, dan reporting ditinjau.
+
+### D3 — Konfigurasi channel bersifat eksplisit
+
+Daftar bank VA dan wallet yang dapat dipilih harus berasal dari channel DOKU yang benar-benar aktif pada merchant. Konfigurasi server menjadi allowlist; jangan mengarang dukungan bank berdasarkan contoh dokumentasi.
+
+Jika channel tidak dikonfigurasi atau tidak aktif, request harus gagal sebelum memanggil DOKU dengan error validasi yang aman. Secret dan private key hanya berasal dari environment/secret manager.
+
+### D4 — Webhook dipisahkan menjadi verifikasi provider dan normalisasi domain
+
+Format notifikasi DOKU tidak boleh dipaksa masuk ke satu header signature generik yang kehilangan header asli. Rancangan perlu menyediakan akses ke:
+- raw body persis seperti diterima;
+- seluruh header relevan DOKU;
+- route/provider identity yang jelas.
+
+Urutan wajib: verifikasi signature → parse payload → normalisasi status dan nominal → dedupe event → cocokkan payment reference dan amount → jalankan transisi payment/order yang sudah ada. Event tidak valid tidak boleh membuat perubahan status.
+
+Kontrak interface webhook perlu diperluas secara backward-compatible atau route webhook provider-specific ditambahkan. Pilihan final ditetapkan setelah format notifikasi DOKU yang digunakan merchant dikonfirmasi.
+
+### D5 — Tidak ada perubahan gateway default otomatis
+
+`mock` tetap menjadi default. DOKU hanya aktif jika `PAYMENT_GATEWAY=doku` dan seluruh konfigurasi wajib lolos validasi. Rollback operasional dilakukan dengan mengembalikan konfigurasi ke `mock`; pembayaran yang sudah dibuat oleh DOKU tetap perlu direkonsiliasi dan tidak boleh dianggap lunas hanya karena gateway diganti.
+
+## 4. Invariants
+
+- Nominal yang diterima dari notifikasi harus sama dengan nominal payment tersimpan sebelum status order berubah.
+- Reference provider harus unik dan dapat dipetakan ke satu payment.
+- Event webhook harus idempoten; event duplikat tidak boleh melunasi order dua kali.
+- Signature harus diverifikasi dari raw body dan header yang benar-benar dikirim provider.
+- Status internal hanya menerima pemetaan eksplisit; status provider yang tidak dikenal tidak boleh dianggap sukses.
+- Access token tidak disimpan permanen atau dicatat di log.
+- Timeout atau kegagalan create-charge tidak boleh meninggalkan payment pending tanpa reference yang dapat direkonsiliasi.
+- Credential DOKU tidak boleh masuk ke Git, log, audit payload, atau response API.
+
+## 5. Alternatif yang ditolak
+
+- **Memanggil DOKU langsung dari route checkout:** mencampur concern HTTP provider dengan lifecycle order dan menyulitkan penggantian gateway.
+- **Menyimpan kode bank/wallet DOKU sebagai PaymentMethod:** mengikat domain ke satu provider dan membuat migrasi provider berikutnya lebih mahal.
+- **Menganggap semua webhook memakai HMAC atas JSON yang di-serialize ulang:** raw bytes dan header provider harus dipakai sesuai spesifikasi; serialisasi ulang dapat mengubah signature input.
+- **Mengaktifkan DOKU sebagai default saat adapter selesai dikodekan:** aktivasi harus menjadi perubahan konfigurasi yang disengaja setelah sandbox dan rekonsiliasi lulus.
+
+## 6. Keputusan terbuka sebelum implementasi selesai
+
+1. Daftar bank VA yang diaktifkan pada akun DOKU merchant dan kode channel persisnya.
+2. Daftar e-wallet yang diaktifkan dan flow yang digunakan per channel (redirect/deeplink/host-to-host).
+3. Apakah `ewallet` ditambahkan ke domain `PaymentMethod`, termasuk migrasi DB dan perubahan UI.
+4. Format notifikasi DOKU yang dikonfigurasi pada dashboard merchant: SNAP, legacy, atau kombinasi; endpoint dan signature scheme harus mengikuti format yang benar-benar digunakan.
+5. Credential/key material yang tersedia: client ID, client secret, merchant private key/certificate, merchant identifiers, dan environment sandbox/production.
+6. Apakah DOKU menyediakan status inquiry yang akan dipakai untuk rekonsiliasi transaksi ketika callback terlambat atau hilang.
+
+## 7. Migrasi dan kompatibilitas
+
+- Jangan mengubah nilai historis `payments.method` atau `gateway_ref`.
+- Jika enum domain berubah, tambahkan migrasi baru; jangan mengedit migrasi yang sudah diterapkan.
+- Kolom `payments.payload` dapat menyimpan metadata non-secret seperti provider channel dan provider response yang sudah disanitasi.
+- `PaymentInstructionsDto` perlu tetap menyajikan instruksi generik; redirect URL e-wallet, jika dipakai, perlu direpresentasikan dengan field kontrak eksplisit dan tervalidasi, bukan disamarkan sebagai nomor VA.
+- Pembayaran lama tetap dapat dibaca walau gateway aktif berubah.
+
+## 8. Rollback
+
+Rollback harus dilakukan berlapis:
+
+1. **Konfigurasi:** ubah `PAYMENT_GATEWAY` kembali ke `mock`; hentikan pembuatan charge DOKU baru.
+2. **Webhook:** nonaktifkan route/provider DOKU atau tolak event baru setelah memastikan tidak ada transaksi DOKU pending yang masih perlu callback.
+3. **Kode:** revert commit adapter dan integrasi setelah transaksi pending direkonsiliasi. Jangan menghapus data payment DOKU yang sudah tersimpan.
+4. **Schema:** hindari rollback destruktif. Jika migrasi enum/kolom sudah dipakai, rollback schema hanya melalui migrasi kompensasi setelah memastikan tidak ada row yang memakai nilai baru.
+5. **Rekonsiliasi:** semua transaksi DOKU yang dibuat sebelum rollback harus diperiksa melalui dashboard/inquiry DOKU; perubahan gateway tidak membatalkan kewajiban pembayaran atau refund.
+
+## 9. Verifikasi sebelum status ADR diterima
+
+- Kontrak request/response tiap channel diverifikasi terhadap dokumentasi DOKU yang sesuai dengan produk merchant.
+- Tes signature menggunakan fixture header + raw body asli, termasuk body yang whitespace/order key-nya berubah.
+- Tes invalid signature, event duplikat, nominal mismatch, unknown status, callback terlambat, dan reference tidak dikenal.
+- Tes create-charge timeout dan retry untuk memastikan tidak membuat transaksi ganda.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`, dan build paket/app terdampak lulus.
+- Sandbox end-to-end untuk setiap channel yang benar-benar diaktifkan merchant lulus.
+- Rollback ke mock diuji tanpa menghapus transaksi historis.
