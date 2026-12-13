@@ -7,6 +7,9 @@ import { AppError, randomToken } from '../../lib/ids';
 import { getEnv } from '../../env';
 import type { PaymentGateway } from './gateways/types';
 import { MockPaymentGateway } from './gateways/mock';
+import { XenditPaymentGateway } from './gateways/xendit';
+import { MidtransPaymentGateway } from './gateways/midtrans';
+import { DokuPaymentGateway } from './gateways/doku';
 import { assertPaymentMethodAllowed } from './policy';
 /** Bentuk minimal order yang dibutuhkan modul payment (tanpa impor modul order). */
 export interface PayableOrder {
@@ -34,15 +37,21 @@ let gateway: PaymentGateway | null = null;
 
 export function getPaymentGateway(): PaymentGateway {
   if (gateway) return gateway;
+
   const configured = getEnv().PAYMENT_GATEWAY;
-  if (configured === 'mock') {
-    gateway = new MockPaymentGateway();
-    return gateway;
-  }
-  throw new AppError(
-    'PAYMENT_ERROR',
-    `Gateway "${configured}" belum siap diaktifkan. Adapter harus diimplementasikan dan diverifikasi terlebih dahulu.`,
-  );
+  const providers: Record<typeof configured, () => PaymentGateway> = {
+    mock: () => new MockPaymentGateway(),
+    xendit: () => new XenditPaymentGateway(),
+    midtrans: () => new MidtransPaymentGateway(),
+    doku: () => new DokuPaymentGateway(),
+  };
+
+  gateway = providers[configured]();
+  return gateway;
+}
+
+export function resetPaymentGateway(): void {
+  gateway = null;
 }
 
 export function toPaymentDto(row: PaymentRow): PaymentDto {
