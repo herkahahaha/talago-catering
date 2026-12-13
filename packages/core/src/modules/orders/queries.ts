@@ -55,6 +55,8 @@ export async function buildOrderDto(exec: Executor, order: OrderRow): Promise<Or
   const gateway = getPaymentGateway();
   const holdActive = order.holdExpiresAt !== null && order.holdExpiresAt.getTime() > now;
   const canSimulatePayment =
+    order.status === 'pending_payment' &&
+    holdActive &&
     payment !== null &&
     payment.status === 'pending' &&
     payment.expiresAt.getTime() > now &&

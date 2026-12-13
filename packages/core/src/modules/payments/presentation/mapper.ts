@@ -12,7 +12,7 @@ function secureHttpUrl(value: unknown): string | null {
 
   try {
     const url = new URL(candidate);
-    return url.protocol === 'https:' ? url.toString() : null;
+    return url.protocol === 'https:' && !url.username && !url.password ? url.toString() : null;
   } catch {
     return null;
   }
