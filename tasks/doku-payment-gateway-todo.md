@@ -25,9 +25,9 @@ Branch: `feat/doku-payment-gateway`
 
 
 - [ ] Review ADR 0007; konfirmasi keputusan terbuka sebelum mengunci kontrak.
-- [ ] Konfirmasi produk API DOKU yang digunakan (SNAP/legacy) untuk masing-masing channel.
-- [ ] Konfirmasi channel VA bank dan e-wallet aktif pada akun merchant.
-- [ ] Cocokkan setiap endpoint, header, string-to-sign, token flow, payload, response, dan webhook dengan dokumentasi resmi yang relevan.
+- [x] Konfirmasi produk API DOKU: Direct API SNAP.
+- [x] Konfirmasi scope VA: BCA, BRI, Mandiri, BSI aktif; ShopeePay dan DANA ditunda.
+- [ ] Cocokkan endpoint, header, string-to-sign, token flow, payload, response, dan webhook Direct API SNAP dengan dokumentasi resmi.
 - [ ] Rewrite/hapus scaffold `packages/core/src/modules/payments/doku.ts` yang tidak tervalidasi.
 
 **Acceptance criteria**
@@ -41,8 +41,8 @@ Branch: `feat/doku-payment-gateway`
 
 ## Task 1 — Domain contract, channel selection, dan environment
 
-- [ ] Putuskan apakah `ewallet` menjadi `PaymentMethod` domain baru.
-- [ ] Putuskan bentuk input pemilihan bank/channel yang tidak mengikat domain ke DOKU.
+- [x] E-wallet tidak masuk fase pertama; `PaymentMethod` tidak perlu enum baru.
+- [ ] Tambahkan input pemilihan bank VA yang provider-neutral dan validasi server-side.
 - [ ] Tambahkan schema validation dan server-side channel allowlist.
 - [ ] Pastikan customer name diteruskan ke `ChargeInput` dari data order/customer yang benar.
 - [ ] Tambahkan DOKU env config (base URL sandbox/prod, client ID/secret, private key, merchant/channel IDs sesuai kebutuhan aktual).
@@ -68,7 +68,7 @@ Branch: `feat/doku-payment-gateway`
 - [ ] Implementasikan request signature sesuai canonical string resmi.
 - [ ] Implementasikan VA per bank channel yang disetujui.
 - [ ] Implementasikan QRIS.
-- [ ] Implementasikan e-wallet per provider/channel yang disetujui.
+- [x] ShopeePay dan DANA ditunda dari fase pertama.
 - [ ] Normalisasikan hasil ke `ChargeResult` dan DTO payment instructions yang sesuai.
 - [ ] Tambahkan timeout, request ID, error mapping, dan sanitasi log.
 - [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda.
@@ -109,9 +109,9 @@ Branch: `feat/doku-payment-gateway`
 ## Task 4 — Sandbox QA
 
 - [ ] Siapkan sandbox credentials di environment aman.
-- [ ] Uji create VA + transfer/settlement + callback untuk setiap bank aktif.
+- [ ] Uji create VA DGPC + transfer/settlement + callback untuk BCA, BRI, Mandiri, dan BSI.
 - [ ] Uji QRIS create + scan + settlement + callback + expiry.
-- [ ] Uji e-wallet redirect/deeplink + success/cancel/expiry + callback.
+- [x] E-wallet dikeluarkan dari acceptance test fase pertama.
 - [ ] Uji callback duplicate, late callback, invalid signature, amount mismatch, dan provider timeout.
 - [ ] Verifikasi payment row, order state, audit log, dan notifikasi.
 - [ ] Catat hasil QA tanpa credential atau data pribadi.

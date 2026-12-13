@@ -4,7 +4,7 @@
 - **Tanggal:** 2026-12-13
 - **Pemilik keputusan:** Herka
 - **Berkaitan dengan:** [ADR 0002](0002-konversi-quotation-ke-po.md) (pembayaran parsial tetap di level domain), [ADR 0004](0004-tanpa-pembedaan-segmen-pembayaran.md) (tidak ada aturan pembayaran per segmen)
-- **Ruang lingkup:** Integrasi backend DOKU untuk Virtual Account, QRIS, dan e-wallet; tidak mencakup redesign checkout atau migrasi gateway produksi.
+- **Ruang lingkup:** DOKU Direct API SNAP untuk QRIS dan Virtual Account BCA, BRI, Mandiri, dan BSI. ShopeePay dan DANA ditunda; tidak ada redesign checkout atau migrasi gateway produksi.
 
 > ADR ini berstatus **Diusulkan**. Isinya adalah rancangan perubahan dan rekomendasi teknis untuk direview, bukan keputusan yang sudah disetujui. Implementasi tidak boleh dianggap siap produksi sebelum keputusan terbuka dan verifikasi sandbox ditutup.
 
@@ -20,7 +20,7 @@ Kondisi baseline yang ditemukan pada `main`:
 - Webhook publik memakai kontrak generik `x-payment-signature` dan payload internal `WebhookPaymentInput`. Format header, signature, dan payload provider tidak boleh diasumsikan identik.
 - UI checkout dan halaman status sudah ada. Integrasi ini seharusnya mengubah backend dan kontrak seperlunya, bukan membangun checkout baru.
 
-Scaffold awal `payments/doku.ts` yang berisi endpoint dan signature asumtif telah dihapus. DOKU kini memiliki boundary terpisah di `gateways/doku/`; modul-modulnya masih berupa skeleton yang sengaja belum mengirim request sampai dokumentasi produk/API merchant diverifikasi.
+Scaffold awal `payments/doku.ts` yang berisi endpoint dan signature asumtif telah dihapus. DOKU kini memiliki boundary terpisah di `gateways/doku/`; modul-modulnya masih berupa skeleton. Keputusan integrasi adalah DOKU Direct API SNAP: VA menggunakan DOKU Generated Payment Code (DGPC), sedangkan QRIS menggunakan dynamic QRIS generate. Bank yang masuk scope: BCA, BRI, Mandiri, dan BSI. ShopeePay/DANA ditunda.
 
 ## 2. Tujuan dan non-goals
 
@@ -28,7 +28,7 @@ Scaffold awal `payments/doku.ts` yang berisi endpoint dan signature asumtif tela
 
 1. Menambahkan DOKU sebagai implementasi `PaymentGateway` tanpa SDK pihak ketiga.
 2. Memetakan channel provider ke model pembayaran domain yang stabil.
-3. Mendukung pembuatan charge untuk VA, QRIS, dan e-wallet sesuai channel yang diaktifkan pada akun merchant.
+3. Mendukung pembuatan charge QRIS dan VA BCA, BRI, Mandiri, serta BSI sesuai aktivasi merchant.
 4. Memverifikasi notifikasi DOKU menggunakan raw request body dan header asli sebelum normalisasi ke event internal.
 5. Mempertahankan idempotency, pencocokan nominal, deduplikasi event, audit, dan state transition yang sudah ada.
 6. Memudahkan rollback ke mock tanpa mengubah data historis pembayaran.
@@ -38,6 +38,7 @@ Scaffold awal `payments/doku.ts` yang berisi endpoint dan signature asumtif tela
 - Mengganti payment gateway default produksi secara otomatis.
 - Mengubah alur checkout atau halaman status secara visual.
 - Mengimplementasikan refund otomatis DOKU pada fase pertama.
+- Mengintegrasikan ShopeePay dan DANA pada fase pertama.
 - Menganggap semua bank atau wallet tersedia pada merchant tanpa konfirmasi channel aktif dari DOKU.
 - Menyimpan credential, private key, atau access token ke database maupun payload pembayaran.
 
@@ -60,7 +61,7 @@ Nilai domain seperti `qris` dan `va` tetap generik. Kode channel DOKU (misalnya 
 
 Pilihan channel yang diperlukan checkout harus masuk melalui kontrak input yang tervalidasi dan allowlist konfigurasi server. Jangan menerima arbitrary channel ID dari browser.
 
-**Keputusan terbuka:** `ewallet` belum ada pada `PAYMENT_METHODS`. Sebelum mendukung wallet di checkout, putuskan apakah:
+**Keputusan scope:** `ewallet` belum dibutuhkan pada fase ini karena ShopeePay/DANA ditunda. Domain `PaymentMethod` tetap `qris | va | cash`; pemilihan bank VA dibawa melalui channel field terpisah dan divalidasi server-side. Sebelum fase e-wallet, putuskan apakah:
 - menambahkan `ewallet` sebagai metode domain baru beserta migrasi/penyesuaian schema dan UI; atau
 - memodelkan pilihan channel melalui field terpisah dengan aturan domain yang eksplisit.
 
@@ -111,12 +112,12 @@ Aturan domain/regulasi (metode yang boleh digunakan, batas transaksi, kelengkapa
 
 ## 6. Keputusan terbuka sebelum implementasi selesai
 
-1. Daftar bank VA yang diaktifkan pada akun DOKU merchant dan kode channel persisnya.
-2. Daftar e-wallet yang diaktifkan dan flow yang digunakan per channel (redirect/deeplink/host-to-host).
-3. Apakah `ewallet` ditambahkan ke domain `PaymentMethod`, termasuk migrasi DB dan perubahan UI.
-4. Format notifikasi DOKU yang dikonfigurasi pada dashboard merchant: SNAP, legacy, atau kombinasi; endpoint dan signature scheme harus mengikuti format yang benar-benar digunakan.
-5. Credential/key material yang tersedia: client ID, client secret, merchant private key/certificate, merchant identifiers, dan environment sandbox/production.
-6. Apakah DOKU menyediakan status inquiry yang akan dipakai untuk rekonsiliasi transaksi ketika callback terlambat atau hilang.
+1. Merchant identifiers yang disediakan DOKU untuk QRIS (merchant ID dan terminal ID), serta data postal code yang akan dikirim.
+2. Nilai channel/merchant configuration aktual untuk VA DGPC pada akun sandbox; request API memakai channel `H2H`, sedangkan acquirer/bank harus sesuai konfigurasi merchant.
+3. Credential/key material: client ID, client secret, private key/certificate untuk asymmetric B2B token, dan sandbox environment.
+4. Notification URL sandbox final yang diterima DOKU dan path yang akan dikonfigurasi pada dashboard.
+5. Status inquiry dan check-status endpoint yang tersedia untuk masing-masing metode; dipakai sebagai recovery bila callback terlambat/hilang.
+6. Detail data customer yang tersedia saat checkout (nama, nomor telepon, email) untuk memenuhi field provider yang wajib.
 
 ## 7. Migrasi dan kompatibilitas
 

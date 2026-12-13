@@ -1,6 +1,6 @@
 # Implementation Plan: DOKU Payment Gateway
 
-Status: **Draft â€” menunggu review ADR 0007 dan konfirmasi channel merchant**  
+Status: **Scope confirmed â€” DOKU Direct API SNAP; implementation in progress**  
 Branch: `feat/doku-payment-gateway`  
 Target: menambahkan DOKU di belakang payment gateway abstraction yang sudah ada.
 
@@ -35,17 +35,17 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 
 ### Phase 0 â€” Reconcile scaffold dan dokumentasi
 
-- [ ] Review ADR 0007 dan putuskan pertanyaan terbuka.
-- [ ] Validasi ulang file awal `payments/doku.ts`; jangan menganggap endpoint/path/payload/header di scaffold sudah benar.
-- [ ] Hapus atau rewrite bagian scaffold yang tidak didukung dokumentasi resmi merchant.
+- [x] Review ADR 0007: DOKU Direct API SNAP dipilih untuk fase pertama.
+- [x] Validasi ulang file awal `payments/doku.ts`; scaffold asumtif tidak dipakai.
+- [x] Hapus atau rewrite bagian scaffold yang tidak didukung dokumentasi resmi merchant.
 - [ ] Pastikan semua URL, header, signature string-to-sign, token flow, dan payload per channel tercatat sumber/versinya.
 
 **Checkpoint 0:** tidak ada endpoint, field, atau channel yang hanya berdasarkan asumsi.
 
 ### Phase 1 â€” Domain contract dan konfigurasi
 
-- [ ] Putuskan representasi e-wallet di domain `PaymentMethod`.
-- [ ] Rancang field checkout untuk memilih bank/channel; validasi dengan schema dan allowlist server.
+- [x] E-wallet ditunda; `PaymentMethod` tetap `qris | va | cash` pada fase ini.
+- [ ] Rancang field checkout untuk memilih bank VA (`bca`, `bri`, `mandiri`, `bsi`); validasi dengan schema dan allowlist server.
 - [ ] Propagasikan nama customer yang benar dari checkout/order ke `ChargeInput`.
 - [ ] Tambahkan konfigurasi DOKU ke env schema dengan validasi kondisional saat `PAYMENT_GATEWAY=doku`.
 - [x] Tambahkan provider registry/factory untuk mock, Xendit, Midtrans, dan DOKU.
@@ -61,7 +61,7 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [ ] Implementasikan signature request sesuai SNAP/produk channel yang dikonfirmasi.
 - [ ] Implementasikan VA dengan channel bank allowlist.
 - [ ] Implementasikan QRIS.
-- [ ] Implementasikan wallet satu per satu sesuai flow/channel yang diaktifkan.
+- [x] ShopeePay dan DANA dikeluarkan dari scope fase pertama.
 - [ ] Normalisasikan response ke `ChargeResult`; redirect/deeplink harus mendapat field DTO yang tepat.
 - [ ] Tambahkan timeout, error mapping, request correlation, dan sanitasi log.
 - [ ] Pastikan retry/timeout tidak membuat tagihan ganda atau orphan payment.
@@ -103,6 +103,19 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [ ] Baru setelah itu ubah ADR 0007 menjadi Diterima dan siapkan PR review.
 
 **Checkpoint 5:** seluruh test otomatis, sandbox, dan rollback drill lulus; default tetap mock sampai keputusan release terpisah.
+
+## Scope channel yang disepakati
+
+| Metode | Channel | Fase |
+|---|---|---|
+| QRIS | Dynamic QRIS | Fase 1 |
+| VA | BCA | Fase 1 |
+| VA | BRI | Fase 1 |
+| VA | Mandiri | Fase 1 |
+| VA | BSI | Fase 1 |
+| E-wallet | ShopeePay, DANA | Ditunda |
+
+VA menggunakan DOKU Generated Payment Code (DGPC), bukan Merchant Generated Payment Code/Direct Inquiry. Untuk QRIS, DOKU meminta merchant ID, terminal ID, postal code, dan fee type. Credential dan identifier tersebut harus disediakan melalui environment/secret store; tidak ada nilai contoh dokumentasi yang boleh dipakai sebagai konfigurasi merchant.
 
 ## Risiko dan mitigasi
 
