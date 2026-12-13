@@ -182,6 +182,7 @@ Webhook single-flight:
 Worker rekonsiliasi (pg-boss, zona waktu Asia/Jakarta):
 
 - Queue `payment-reconciliation` berjalan setiap menit dan memanggil `resumePendingCharges()` (maks. 20 outbox per siklus).
-- Queue `refund-reconciliation` berjalan setiap lima menit; refund `completed` yang payment-nya belum `refunded` diperbaiki secara idempoten dan diaudit.
+- Queue `refund-reconciliation` berjalan setiap lima menit; refund `completed` yang payment-nya belum `refunded` diperbaiki secara idempoten dan diaudit. `payment_reconciled_at` menjadi cursor durable agar batch tidak mengulang record yang sudah sinkron.
 - Refund `queued` tidak pernah auto-complete. Refund yang menunggu lebih dari 24 jam dihitung dan ditampilkan di log agar tetap menjadi tindak lanjut manual.
-- Test integrasi mensimulasikan crash di antara penyimpanan status refund dan sinkronisasi payment, serta memastikan refund queued tidak disentuh.
+- Test integrasi mensimulasikan crash di antara penyimpanan status refund dan sinkronisasi payment, memastikan retry tidak mengulang record yang sudah sinkron, serta memastikan refund queued tidak disentuh.
+- Migrasi: `packages/core/drizzle/0007_refund_payment_reconciled.sql`.

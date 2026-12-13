@@ -291,7 +291,7 @@ describe('payment/refund reconciliation worker', () => {
     expect((await listPaymentsForOrder(ctx.db, created.order.id))[0]!.status).toBe('refunded');
 
     const secondRun = await reconcileCompletedRefunds(ctx.db);
-    expect(secondRun.scannedCompleted).toBe(1);
+    expect(secondRun.scannedCompleted).toBe(0);
     expect(secondRun.synchronizedPayments).toBe(0);
   });
 

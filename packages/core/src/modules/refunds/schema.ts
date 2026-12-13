@@ -15,6 +15,7 @@ export const refunds = pgTable(
     note: text('note'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    paymentReconciledAt: timestamp('payment_reconciled_at', { withTimezone: true }),
   },
   (t) => [
     index('refunds_status_idx').on(t.status),

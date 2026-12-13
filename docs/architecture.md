@@ -120,7 +120,9 @@ Worker `ROLE=worker` menjalankan rekonsiliasi charge setiap menit melalui pg-bos
 kemudian melanjutkan dispatch dengan idempotency key yang sama jika provider mendukungnya.
 Refund direkonsiliasi setiap lima menit: refund `completed` yang payment-nya masih
 `paid/partially_refunded` akan menyinkronkan payment menjadi `refunded` dalam transaksi
-dan menulis audit. Refund `queued` tidak pernah diselesaikan otomatis karena pengembalian
+dan menulis audit. Kolom `payment_reconciled_at` menjadi cursor durable agar record yang
+sudah sinkron tidak terus memenuhi batch; mismatch yang tidak aman diubah tetap terbuka
+untuk investigasi manual. Refund `queued` tidak pernah diselesaikan otomatis karena pengembalian
 dana tetap dikonfirmasi manual; worker hanya menghitung yang menunggu lebih dari 24 jam
 agar kondisi tersebut terlihat di log operasional.
 

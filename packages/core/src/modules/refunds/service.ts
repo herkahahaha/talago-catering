@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, lte } from 'drizzle-orm';
 import type { RefundDto } from '@catering/contracts';
 import { refunds } from './schema';
 import type { Database, Executor } from '../../db/client';
@@ -8,7 +8,7 @@ import { getOrderRowById } from '../orders/index';
 import { recordAudit } from '../audit/index';
 import { enqueueNotification } from '../notifications/index';
 import { getCustomerById } from '../customers/index';
-import { markPaymentStatus } from '../payments/index';
+import { getPaymentById, markPaymentStatus } from '../payments/index';
 
 export type RefundRow = typeof refunds.$inferSelect;
 
@@ -80,15 +80,18 @@ export async function createRefund(exec: Executor, input: CreateRefundInput): Pr
 export interface RefundReconciliationSummary {
   scannedCompleted: number;
   synchronizedPayments: number;
+  alreadySynchronized: number;
+  inconsistentPayments: number;
   queuedAwaitingManualAction: number;
 }
 
 /**
  * Memperbaiki payment yang belum tersinkron setelah refund selesai.
  *
- * Refund berstatus queued tetap menjadi pekerjaan manual: worker hanya
- * menghitung refund queued yang sudah melewati ambang umur agar bisa
- * dimonitor, tidak pernah menganggapnya selesai atau mengubah payment.
+ * Marker payment_reconciled_at membuat batch berkelanjutan: refund yang sudah
+ * sinkron tidak terus mengambil slot batch dan tidak membuat refund lama
+ * menutupi record baru. Refund queued tetap manual dan hanya dihitung untuk
+ * monitoring; worker tidak pernah menganggap dana sudah dikembalikan.
  */
 export async function reconcileCompletedRefunds(
   exec: Database,
@@ -100,15 +103,36 @@ export async function reconcileCompletedRefunds(
   const completedRows = await exec
     .select({ id: refunds.id, paymentId: refunds.paymentId })
     .from(refunds)
-    .where(eq(refunds.status, 'completed'))
+    .where(and(eq(refunds.status, 'completed'), isNull(refunds.paymentReconciledAt)))
     .orderBy(asc(refunds.completedAt))
     .limit(limit);
 
   let synchronizedPayments = 0;
+  let alreadySynchronized = 0;
+  let inconsistentPayments = 0;
+
   for (const refund of completedRows) {
-    const synchronized = await exec.transaction(async (tx) => {
+    const outcome = await exec.transaction(async (tx) => {
+      const payment = await getPaymentById(tx, refund.paymentId);
+      if (!payment) return 'inconsistent' as const;
+
+      if (payment.status === 'refunded') {
+        await tx
+          .update(refunds)
+          .set({ paymentReconciledAt: new Date() })
+          .where(and(eq(refunds.id, refund.id), isNull(refunds.paymentReconciledAt)));
+        return 'already_synchronized' as const;
+      }
+
+      if (payment.status !== 'paid' && payment.status !== 'partially_refunded') {
+        return 'inconsistent' as const;
+      }
+
       const updated = await markPaymentStatus(tx, refund.paymentId, 'refunded');
-      if (updated) {
+      if (!updated) {
+        const latestPayment = await getPaymentById(tx, refund.paymentId);
+        if (latestPayment?.status !== 'refunded') return 'inconsistent' as const;
+      } else {
         await recordAudit(tx, {
           actor: { type: 'system', label: 'refund-reconciliation' },
           entity: 'refund',
@@ -117,9 +141,17 @@ export async function reconcileCompletedRefunds(
           after: { paymentId: refund.paymentId, paymentStatus: 'refunded' },
         });
       }
-      return updated;
+
+      await tx
+        .update(refunds)
+        .set({ paymentReconciledAt: new Date() })
+        .where(and(eq(refunds.id, refund.id), isNull(refunds.paymentReconciledAt)));
+      return updated ? 'synchronized' as const : 'already_synchronized' as const;
     });
-    if (synchronized) synchronizedPayments += 1;
+
+    if (outcome === 'synchronized') synchronizedPayments += 1;
+    else if (outcome === 'already_synchronized') alreadySynchronized += 1;
+    else inconsistentPayments += 1;
   }
 
   const [queuedResult] = await exec
@@ -130,6 +162,8 @@ export async function reconcileCompletedRefunds(
   return {
     scannedCompleted: completedRows.length,
     synchronizedPayments,
+    alreadySynchronized,
+    inconsistentPayments,
     queuedAwaitingManualAction: Number(queuedResult?.value ?? 0),
   };
 }

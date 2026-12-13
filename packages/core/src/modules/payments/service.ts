@@ -100,6 +100,11 @@ export async function getLatestPaymentForOrder(exec: Executor, orderId: string):
   return row ?? null;
 }
 
+export async function getPaymentById(exec: Executor, paymentId: string): Promise<PaymentRow | null> {
+  const [row] = await exec.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
+  return row ?? null;
+}
+
 export async function getPaymentByGatewayRef(exec: Executor, gatewayRef: string): Promise<PaymentRow | null> {
   const [row] = await exec.select().from(payments).where(eq(payments.gatewayRef, gatewayRef)).limit(1);
   return row ?? null;
