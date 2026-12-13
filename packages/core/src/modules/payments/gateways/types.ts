@@ -1,0 +1,45 @@
+import type { PaymentMethod } from '@catering/contracts';
+
+export interface ChargeInput {
+  orderId: string;
+  orderNo: string;
+  amount: number;
+  method: PaymentMethod;
+  expiresAt: Date;
+  customerName: string;
+  /** Provider-specific channel selector, resolved from trusted server configuration. */
+  channel?: string;
+}
+
+export interface ChargeResult {
+  gatewayRef: string;
+  reference: string;
+  instructions: string;
+  expiresAt: Date;
+  payload: Record<string, unknown>;
+}
+
+export interface PaymentGatewayCapabilities {
+  methods: readonly PaymentMethod[];
+  supportsRefund: boolean;
+  supportsInquiry: boolean;
+  supportsWebhook: boolean;
+  supportsIdempotency: boolean;
+}
+
+export interface PaymentNotification {
+  eventId: string;
+  gatewayRef: string;
+  status: 'settled' | 'failed' | 'expired';
+  amount: number;
+  method?: PaymentMethod;
+  paidAt?: string;
+}
+
+export interface PaymentGateway {
+  readonly name: string;
+  readonly capabilities: PaymentGatewayCapabilities;
+  createCharge(input: ChargeInput): Promise<ChargeResult>;
+  verifyWebhook(rawBody: string, signature: string | null): boolean;
+  normalizeWebhook?(rawBody: string, signature: string | null): PaymentNotification;
+}
