@@ -8,134 +8,71 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation �
 
 ## Baseline yang sudah ditemukan
 
-- Kontrak `PaymentGateway` dan `PaymentGatewayCapabilities` berada di `gateways/types.ts`.
-- `MockPaymentGateway` berada di `gateways/mock/index.ts`.
-- Policy capability berada di `policy/`; service tidak lagi memiliki implementasi mock.
-- Registry `getPaymentGateway()` sudah memilih adapter dari `PAYMENT_GATEWAY` untuk mock, Xendit, Midtrans, dan DOKU.
-- Xendit/Midtrans/DOKU masih placeholder dengan capability kosong; policy akan menolak metode pembayaran sampai implementasi adapter tersedia.
+- Kontrak `PaymentGateway` dan capability-based policy sudah ada.
+- Registry `getPaymentGateway()` memilih adapter berdasarkan `PAYMENT_GATEWAY`.
 - Domain `PaymentMethod` saat ini `qris | va | cash`.
-- `ChargeInput` memiliki `customerName`, tetapi service mengirim string kosong.
-- API webhook menerima `x-payment-signature` dan payload internal generik.
-- Checkout dan payment instructions sudah tersedia; tidak perlu membuat checkout flow baru.
-- `PaymentPresentationDto` dan mapper sudah tersedia untuk QRIS, VA, redirect HTTPS, cash, dan fallback generic.
-- `OrderDto.availableActions` sudah mengekspos simulasi, regenerate, dan cancel availability berdasarkan state server; endpoint tetap menjadi otoritas final.
+- DOKU Direct API SNAP scope: dynamic QRIS + VA BCA, BRI, Mandiri, BSI.
+- ShopeePay dan DANA ditunda.
 
 ## Prinsip implementasi
 
 1. Provider adapter tidak mengakses DB dan tidak mengubah state order.
 2. Domain/regulatory policy berada di `policy/`; adapter hanya mengekspos technical capabilities.
-2. Semua channel harus dipetakan ke kontrak domain yang eksplisit.
-3. Bank/wallet channel dikendalikan allowlist server, bukan nilai bebas dari client.
-4. Webhook memakai raw body + header provider asli; verifikasi selalu sebelum parsing dan mutasi DB.
-5. `mock` tetap default sampai sandbox acceptance selesai.
-6. Tidak ada secret/token di source code, response, log, atau payload tersimpan.
-7. Migrasi selalu additive; jangan edit migrasi yang sudah pernah diterapkan.
+3. Semua channel dipetakan ke kontrak domain yang eksplisit.
+4. Bank channel dikendalikan allowlist server, bukan nilai bebas dari client.
+5. Webhook memakai raw body + header provider asli; verifikasi sebelum parsing dan mutasi DB.
+6. `mock` tetap default sampai sandbox acceptance selesai.
+7. Tidak ada secret/token di source code, response, log, atau payload tersimpan.
 
-## Fase dan checkpoint
+## Phase 1 — Domain contract dan konfigurasi
 
-### Phase 0 — Reconcile scaffold dan dokumentasi
+- [x] Scope QRIS + VA BCA/BRI/Mandiri/BSI; e-wallet ditunda.
+- [x] Tambahkan DOKU env variables yang opsional saat gateway selain DOKU dipilih.
+- [x] Tambahkan konfigurasi typed dan validasi kondisional melalui `getDokuConfig()`.
+- [x] Sediakan sandbox/production base URL, token URL override, client ID, client secret, merchant private key, QRIS merchant fields, dan VA bank allowlist.
+- [ ] Tambahkan input pemilihan bank VA yang provider-neutral dan validasi server-side.
+- [ ] Pastikan customer name diteruskan ke `ChargeInput` dari data order/customer yang benar.
+- [ ] Implementasikan adapter setelah request/response dan webhook contract diverifikasi.
 
-- [x] Review ADR 0007: DOKU Direct API SNAP dipilih untuk fase pertama.
-- [x] Validasi ulang file awal `payments/doku.ts`; scaffold asumtif tidak dipakai.
-- [x] Hapus atau rewrite bagian scaffold yang tidak didukung dokumentasi resmi merchant.
-- [ ] Pastikan semua URL, header, signature string-to-sign, token flow, dan payload per channel tercatat sumber/versinya.
+## Konfigurasi credential
 
-**Checkpoint 0:** tidak ada endpoint, field, atau channel yang hanya berdasarkan asumsi.
+| Environment variable | Kegunaan |
+|---|---|
+| `DOKU_API_BASE_URL` | Base URL sandbox atau production |
+| `DOKU_TOKEN_URL` | Override endpoint B2B access-token bila berbeda |
+| `DOKU_CLIENT_ID` | Client ID SNAP; digunakan sebagai client key/partner ID sesuai endpoint |
+| `DOKU_CLIENT_SECRET` | Active Secret Key untuk HMAC-SHA512 request SNAP |
+| `DOKU_MERCHANT_PRIVATE_KEY` | RSA private key merchant untuk signature permintaan B2B access-token |
+| `DOKU_QRIS_MERCHANT_ID` | Merchant ID QRIS |
+| `DOKU_QRIS_TERMINAL_ID` | Terminal ID QRIS |
+| `DOKU_QRIS_POSTAL_CODE` | Postal code untuk request QRIS |
+| `DOKU_QRIS_FEE_TYPE` | Fee type sesuai konfigurasi merchant |
+| `DOKU_VA_BANKS` | Allowlist internal bank VA: bca,bri,mandiri,bsi |
 
-### Phase 1 — Domain contract dan konfigurasi
+DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint pada scope Direct API SNAP yang menggunakannya. DOKU Public Key/notification verification key juga belum dipakai sampai format signature notifikasi merchant diverifikasi. Merchant Public Key adalah pasangan publik dari private key merchant; private key tidak boleh dikirim ke DOKU atau disimpan di Git.
 
-- [x] E-wallet ditunda; `PaymentMethod` tetap `qris | va | cash` pada fase ini.
-- [ ] Rancang field checkout untuk memilih bank VA (`bca`, `bri`, `mandiri`, `bsi`); validasi dengan schema dan allowlist server.
-- [ ] Propagasikan nama customer yang benar dari checkout/order ke `ChargeInput`.
-- [ ] Tambahkan konfigurasi DOKU ke env schema dengan validasi kondisional saat `PAYMENT_GATEWAY=doku`.
-- [x] Tambahkan provider registry/factory untuk mock, Xendit, Midtrans, dan DOKU.
-- [ ] Ganti placeholder dengan adapter yang sudah diverifikasi; jangan aktifkan provider sebelum acceptance.
-- [ ] Tambahkan migrasi DB baru jika enum/kolom domain memang perlu berubah.
-- [ ] Pastikan retry payment mempertahankan atau meminta channel baru secara eksplisit.
+## Phase 2 — DOKU client dan charge creation
 
-**Checkpoint 1:** typecheck kontrak, schema, DB migration, dan pemilihan gateway lulus; mock tetap berfungsi.
+- [ ] Implementasikan token acquisition dan request signing sesuai dokumentasi endpoint masing-masing.
+- [ ] Implementasikan VA dan QRIS.
+- [ ] Tambahkan timeout, request ID, error mapping, dan sanitasi log.
+- [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda.
 
-### Phase 2 — DOKU client dan charge channel
+## Phase 3 — Webhook dan lifecycle
 
-- [ ] Implementasikan token provider sesuai produk DOKU yang digunakan merchant.
-- [ ] Implementasikan signature request sesuai SNAP/produk channel yang dikonfirmasi.
-- [ ] Implementasikan VA dengan channel bank allowlist.
-- [ ] Implementasikan QRIS.
-- [x] ShopeePay dan DANA dikeluarkan dari scope fase pertama.
-- [ ] Normalisasikan response ke `ChargeResult`; redirect/deeplink harus mendapat field DTO yang tepat.
-- [ ] Tambahkan timeout, error mapping, request correlation, dan sanitasi log.
-- [ ] Pastikan retry/timeout tidak membuat tagihan ganda atau orphan payment.
+- [ ] Tetapkan route/header notification sesuai kontrak merchant.
+- [ ] Verifikasi signature dengan raw body dan header asli.
+- [ ] Normalisasikan event; amount/reference matching dan dedupe sebelum transisi status.
+- [ ] Tambahkan inquiry/reconciliation bila tersedia.
 
-**Checkpoint 2:** unit test fixture tiap channel lulus; response provider yang tidak lengkap ditolak dengan aman.
+## Phase 4 — Sandbox QA
 
-### Phase 3 — Webhook dan lifecycle
+- [ ] Konfigurasikan credential sandbox di environment aman.
+- [ ] Uji QRIS dan setiap bank VA aktif.
+- [ ] Uji callback, expiry, duplicate, invalid signature, amount mismatch, dan timeout.
 
-- [ ] Tentukan route dan kontrak header webhook DOKU berdasarkan konfigurasi merchant.
-- [ ] Perluas interface webhook secara backward-compatible atau tambahkan route DOKU khusus.
-- [ ] Verifikasi signature menggunakan raw body dan header asli.
-- [ ] Normalisasikan event DOKU ke `WebhookPaymentInput` tanpa mengubah domain lifecycle.
-- [ ] Integrasikan dedupe event, amount matching, payment reference matching, audit, dan state transition existing.
-- [ ] Tolak signature invalid, amount mismatch, unknown status, dan reference tidak dikenal.
-- [ ] Tambahkan strategi rekonsiliasi untuk callback hilang/terlambat jika inquiry API tersedia.
+## Phase 5 — Release readiness
 
-**Checkpoint 3:** webhook mock existing tidak regresi; fixture DOKU valid/invalid dan event duplikat lulus.
-
-### Phase 4 — Sandbox integration
-
-- [ ] Konfigurasikan credential sandbox melalui secret environment lokal/staging, bukan commit.
-- [ ] Uji VA untuk setiap bank yang dikonfirmasi aktif.
-- [ ] Uji QRIS create, scan, settlement, expired, dan callback.
-- [ ] Uji setiap e-wallet yang dikonfirmasi aktif: redirect/deeplink, cancel, success, expired, callback.
-- [ ] Uji callback duplikat, callback terlambat, nominal mismatch, dan invalid signature.
-- [ ] Verifikasi status order, payment record, audit, dan notifikasi setelah settlement.
-- [ ] Simpan bukti QA yang tidak mengandung credential atau data pelanggan sensitif.
-
-**Checkpoint 4:** semua channel yang masuk scope punya bukti sandbox end-to-end dari create sampai status final.
-
-### Phase 5 — Release readiness dan rollback drill
-
-- [ ] Update `docs/api.md`, `docs/architecture.md`, dan env example sesuai implementasi final.
-- [ ] Pastikan dokumentasi channel hanya menyebut channel merchant yang benar-benar aktif.
-- [ ] Jalankan `pnpm lint`, `pnpm typecheck`, `pnpm test`, dan build aplikasi terdampak.
-- [ ] Uji konfigurasi `PAYMENT_GATEWAY=mock` setelah integrasi DOKU terpasang.
-- [ ] Lakukan rollback drill: nonaktifkan DOKU untuk charge baru, rekonsiliasi transaksi pending, dan pastikan data historis tetap terbaca.
-- [ ] Review keamanan secret, signature, log, timeout, idempotency, dan error handling.
-- [ ] Baru setelah itu ubah ADR 0007 menjadi Diterima dan siapkan PR review.
-
-**Checkpoint 5:** seluruh test otomatis, sandbox, dan rollback drill lulus; default tetap mock sampai keputusan release terpisah.
-
-## Scope channel yang disepakati
-
-| Metode | Channel | Fase |
-|---|---|---|
-| QRIS | Dynamic QRIS | Fase 1 |
-| VA | BCA | Fase 1 |
-| VA | BRI | Fase 1 |
-| VA | Mandiri | Fase 1 |
-| VA | BSI | Fase 1 |
-| E-wallet | ShopeePay, DANA | Ditunda |
-
-VA menggunakan DOKU Generated Payment Code (DGPC), bukan Merchant Generated Payment Code/Direct Inquiry. Untuk QRIS, DOKU meminta merchant ID, terminal ID, postal code, dan fee type. Credential dan identifier tersebut harus disediakan melalui environment/secret store; tidak ada nilai contoh dokumentasi yang boleh dipakai sebagai konfigurasi merchant.
-
-## Risiko dan mitigasi
-
-| Risiko | Dampak | Mitigasi |
-|---|---|---|
-| Dokumentasi SNAP/legacy tercampur | Charge atau signature gagal; callback tidak terverifikasi | Tetapkan produk dan versi API per channel sebelum implementasi |
-| Channel bank/wallet tidak aktif di merchant | Checkout menawarkan metode yang tidak bisa dibayar | Allowlist konfigurasi dari channel yang dikonfirmasi |
-| Domain method tidak merepresentasikan e-wallet | Kontrak API/DB/UI tidak konsisten | Putuskan model domain sebelum menulis migration |
-| Callback hilang/terlambat | Order tertahan pending atau status tidak sinkron | Dedupe + inquiry/reconciliation jika didukung |
-| Timeout setelah DOKU menerima charge | Retry dapat membuat invoice ganda | Idempotency provider/reference stabil dan proses rekonsiliasi |
-| Rollback saat transaksi pending | Status internal tidak sinkron dengan DOKU | Hentikan charge baru, rekonsiliasi transaksi aktif, jangan hapus histori |
-
-## Rollback strategy
-
-- **Rollback konfigurasi (pilihan pertama):** kembalikan `PAYMENT_GATEWAY=mock`; tidak perlu revert schema atau menghapus kode.
-- **Rollback kode:** revert commit DOKU setelah charge baru dihentikan dan transaksi pending direkonsiliasi.
-- **Rollback schema:** hanya dengan migrasi kompensasi setelah data baru tidak lagi digunakan. Jangan drop enum/kolom yang masih direferensikan payment historis.
-- **Rollback webhook:** jangan mematikan callback sebelum memastikan transaksi pending DOKU sudah selesai atau memiliki prosedur inquiry/manual reconciliation.
-- **Data:** jangan menghapus payment rows atau webhook events DOKU sebagai bagian rollback.
-
-## Catatan status
-
-Belum ada klaim bahwa implementasi DOKU sudah lolos lint/typecheck/test atau sandbox. Status checklist harus diubah hanya setelah verifikasi benar-benar dijalankan.
+- [ ] Jalankan lint, typecheck, tests, dan build aplikasi terdampak.
+- [ ] Uji rollback ke mock tanpa menghapus payment historis.
+- [ ] Ubah ADR ke Diterima hanya setelah sandbox dan keputusan terbuka selesai.
