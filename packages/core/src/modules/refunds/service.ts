@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
 import type { RefundDto } from '@catering/contracts';
 import { refunds } from './schema';
-import type { Executor } from '../../db/client';
+import type { Database, Executor } from '../../db/client';
 import { AppError } from '../../lib/ids';
 import { getOrderNoMap } from '../orders/index';
 import { getOrderRowById } from '../orders/index';
@@ -91,7 +91,7 @@ export interface RefundReconciliationSummary {
  * dimonitor, tidak pernah menganggapnya selesai atau mengubah payment.
  */
 export async function reconcileCompletedRefunds(
-  exec: Executor,
+  exec: Database,
   options: { limit?: number; manualReviewAfterMs?: number } = {},
 ): Promise<RefundReconciliationSummary> {
   const limit = options.limit ?? 50;
