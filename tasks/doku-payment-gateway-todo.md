@@ -146,3 +146,14 @@ Branch: `feat/doku-payment-gateway`
 
 **Dependencies:** Task 0–4  
 **Checkpoint:** siap untuk review; belum berarti siap live sampai credential production dan aktivasi disetujui.
+
+## Hardening — payment consistency dan recovery
+
+- [x] Webhook event yang tersimpan tetapi belum selesai dapat diproses ulang pada retry provider.
+- [x] Refund dibuat idempoten per payment attempt dengan unique constraint database.
+- [x] Payment tetap `paid` selama refund masih `queued`; status menjadi `refunded` setelah refund selesai dikonfirmasi.
+- [x] Retry penyelesaian refund menyinkronkan ulang status payment bila request sebelumnya terhenti setelah update refund.
+- [x] Pembatalan provider dipindahkan setelah commit transaksi order; invoice hanya ditandai expired setelah provider mengonfirmasi.
+- [x] Countdown invoice ditampilkan untuk payment pending, tidak hanya simulasi mock.
+- [ ] Pindahkan charge creation ke pola saga/outbox dengan provider idempotency key.
+- [ ] Tambahkan worker rekonsiliasi untuk payment/refund yang tertinggal akibat kegagalan proses.

@@ -8,6 +8,7 @@ import { getOrderRowById } from '../orders/index';
 import { recordAudit } from '../audit/index';
 import { enqueueNotification } from '../notifications/index';
 import { getCustomerById } from '../customers/index';
+import { markPaymentStatus } from '../payments/index';
 
 export type RefundRow = typeof refunds.$inferSelect;
 
@@ -37,8 +38,13 @@ export async function createRefund(exec: Executor, input: CreateRefundInput): Pr
       note: input.note ?? null,
       status: 'queued',
     })
+    .onConflictDoNothing({ target: refunds.paymentId })
     .returning();
-  if (!row) throw new AppError('INTERNAL_ERROR', 'Gagal membuat catatan refund.');
+  if (!row) {
+    const [existing] = await exec.select().from(refunds).where(eq(refunds.paymentId, input.paymentId)).limit(1);
+    if (!existing) throw new AppError('INTERNAL_ERROR', 'Gagal membuat catatan refund.');
+    return existing;
+  }
 
   const order = await getOrderRowById(exec, input.orderId);
   const customer = order ? await getCustomerById(exec, order.customerId) : null;
@@ -109,7 +115,10 @@ export async function completeRefund(
 ): Promise<RefundRow> {
   const [refund] = await exec.select().from(refunds).where(eq(refunds.id, id)).limit(1);
   if (!refund) throw new AppError('NOT_FOUND', 'Refund tidak ditemukan.');
-  if (refund.status === 'completed') return refund;
+  if (refund.status === 'completed') {
+    await markPaymentStatus(exec, refund.paymentId, 'refunded');
+    return refund;
+  }
 
   const [updated] = await exec
     .update(refunds)
@@ -120,9 +129,17 @@ export async function completeRefund(
       note: options.note ?? refund.note,
       completedAt: new Date(),
     })
-    .where(eq(refunds.id, id))
+    .where(and(eq(refunds.id, id), eq(refunds.status, 'queued')))
     .returning();
-  if (!updated) throw new AppError('INTERNAL_ERROR', 'Gagal menyelesaikan refund.');
+  if (!updated) {
+    const [latest] = await exec.select().from(refunds).where(eq(refunds.id, id)).limit(1);
+    if (latest?.status === 'completed') {
+      await markPaymentStatus(exec, latest.paymentId, 'refunded');
+      return latest;
+    }
+    throw new AppError('INTERNAL_ERROR', 'Gagal menyelesaikan refund.');
+  }
+  await markPaymentStatus(exec, refund.paymentId, 'refunded');
 
   await recordAudit(exec, {
     actor: { type: 'staff', id: actor.id, label: actor.label },

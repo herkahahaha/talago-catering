@@ -313,40 +313,17 @@ async function reconcilePaymentsAfterCancellation(
   exec: Executor,
   order: OrderRow,
   reason: string,
-): Promise<void> {
+): Promise<Awaited<ReturnType<typeof listPaymentsForOrder>>> {
   const attempts = await listPaymentsForOrder(exec, order.id);
   const refunds = await getRefundsForOrder(exec, order.id);
   const refundedPaymentIds = new Set(refunds.map((refund) => refund.paymentId));
-  const paymentGateway = getPaymentGateway();
+  const pendingAttempts: Awaited<ReturnType<typeof listPaymentsForOrder>> = [];
 
   for (const payment of attempts) {
     if (payment.status === 'pending') {
-      let providerCancelled = false;
-      if (paymentGateway.cancelCharge) {
-        try {
-          providerCancelled = await paymentGateway.cancelCharge({
-            gatewayRef: payment.gatewayRef,
-            reason: `Order dibatalkan: ${reason}`,
-          });
-        } catch {
-          providerCancelled = false;
-        }
-      }
-      const changed = await markPaymentStatus(exec, payment.id, 'expired');
-      if (changed) {
-        await recordAudit(exec, {
-          actor: { type: 'system', label: 'payment-lifecycle' },
-          entity: 'payment',
-          entityId: payment.id,
-          action: 'payment_closed_by_order_cancel',
-          before: { status: payment.status, gatewayRef: payment.gatewayRef },
-          after: {
-            status: 'expired',
-            providerCancelConfirmed: providerCancelled,
-            reason,
-          },
-        });
-      }
+      // External provider calls are deliberately deferred until after the
+      // order-cancellation transaction commits.
+      pendingAttempts.push(payment);
       continue;
     }
 
@@ -357,9 +334,59 @@ async function reconcilePaymentsAfterCancellation(
         amount: payment.amount,
         reason: `Pembatalan: ${reason}`,
       });
-      await markPaymentStatus(exec, payment.id, 'refunded');
+      // A queued refund is not a completed refund. Keep payment status paid
+      // until completeRefund confirms the money has actually been returned.
       refundedPaymentIds.add(payment.id);
     }
+  }
+
+  return pendingAttempts;
+}
+
+async function cancelProviderChargesAfterCommit(
+  exec: Executor,
+  attempts: Awaited<ReturnType<typeof listPaymentsForOrder>>,
+  reason: string,
+): Promise<void> {
+  const paymentGateway = getPaymentGateway();
+
+  for (const payment of attempts) {
+    let providerCancelled = false;
+    let failure: string | null = null;
+
+    if (!paymentGateway.cancelCharge) {
+      failure = 'Gateway tidak mendukung pembatalan tagihan.';
+    } else {
+      try {
+        providerCancelled = await paymentGateway.cancelCharge({
+          gatewayRef: payment.gatewayRef,
+          reason: `Order dibatalkan: ${reason}`,
+        });
+        if (!providerCancelled) failure = 'Gateway belum mengonfirmasi pembatalan tagihan.';
+      } catch {
+        // Provider exceptions can contain request/credential details; keep audit data generic.
+        failure = 'Gateway error saat membatalkan tagihan.';
+      }
+    }
+
+    // Do not label a provider invoice expired unless cancellation is confirmed.
+    const changed = providerCancelled
+      ? await markPaymentStatus(exec, payment.id, 'expired')
+      : false;
+
+    await recordAudit(exec, {
+      actor: { type: 'system', label: 'payment-lifecycle' },
+      entity: 'payment',
+      entityId: payment.id,
+      action: changed ? 'payment_closed_by_order_cancel' : 'payment_cancel_unconfirmed',
+      before: { status: payment.status, gatewayRef: payment.gatewayRef },
+      after: {
+        status: changed ? 'expired' : 'pending',
+        providerCancelConfirmed: providerCancelled,
+        failure,
+        reason,
+      },
+    });
   }
 }
 
@@ -375,7 +402,7 @@ export async function cancelOrder(exec: Database, params: CancelOrderParams): Pr
     throw new AppError('NOT_FOUND', 'Order tidak ditemukan pada sesi ini.');
   }
 
-  const updated = await withTransaction(exec, async (tx) => {
+  const result = await withTransaction(exec, async (tx) => {
     const cancelled = await cancelOrderState(tx, order, {
       actor: {
         type: params.actor.type,
@@ -387,9 +414,15 @@ export async function cancelOrder(exec: Database, params: CancelOrderParams): Pr
       byAdmin: params.byAdmin ?? false,
     });
 
-    await reconcilePaymentsAfterCancellation(tx, cancelled, params.reason);
-    return cancelled;
+    const pendingAttempts = await reconcilePaymentsAfterCancellation(tx, cancelled, params.reason);
+    return { cancelled, pendingAttempts };
   });
+
+  // Provider side effects happen after the database transaction. A provider
+  // failure leaves the attempt pending so a late settlement can still be
+  // reconciled/refunded instead of falsely claiming the invoice expired.
+  await cancelProviderChargesAfterCommit(exec, result.pendingAttempts, params.reason);
+  const updated = result.cancelled;
 
   if (updated.status === 'cancelled_refunded') {
     const customer = await getCustomerById(exec, updated.customerId);

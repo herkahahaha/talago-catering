@@ -91,7 +91,7 @@ export default function OrderStatusActions(props: Props) {
         </div>
       </Show>
 
-      <Show when={props.paymentExpiresAt && canSimulate()}>
+      <Show when={props.pendingPayment && props.paymentExpiresAt}>
         <div class="alert alert-warn" style="display: flex; justify-content: space-between; gap: 1rem">
           <span>Tagihan berlaku sampai</span>
           <span class="countdown">{paymentRemaining()}</span>

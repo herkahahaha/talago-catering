@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import {
   cancelOrder,
+  completeRefund,
   createAdminOrder,
   getAdminOrderDetail,
   getLatestPaymentForOrder,
@@ -190,11 +191,44 @@ describe('konsistensi cancel order dan payment', () => {
 
     const afterFirst = await listPaymentsForOrder(ctx.db, created.order.id);
     expect(afterFirst[0]!.status).toBe('paid');
-    expect(await getRefundsForOrder(ctx.db, created.order.id)).toHaveLength(1);
-
+    const [queuedRefund] = await getRefundsForOrder(ctx.db, created.order.id);
+    expect(queuedRefund?.status).toBe('queued');
     const secondSettle = await settle(attempt!.gatewayRef, attempt!.amount);
     expect(secondSettle.outcome).toBe('duplicate');
     expect(await getRefundsForOrder(ctx.db, created.order.id)).toHaveLength(1);
+
+    await completeRefund(ctx.db, queuedRefund!.id, { channel: 'gateway_manual', reference: 'MANUAL-REFUND-001' }, { id: ctx.adminId, label: 'Admin Tes' });
+    const afterRefund = await listPaymentsForOrder(ctx.db, created.order.id);
+    expect(afterRefund[0]!.status).toBe('refunded');
+    expect((await getRefundsForOrder(ctx.db, created.order.id))[0]!.status).toBe('completed');
+  });
+
+  it('refund dari pembatalan tetap queued sampai dikonfirmasi selesai', async () => {
+    const created = await newQrisOrder('081234560205');
+    const payment = await getLatestPaymentForOrder(ctx.db, created.order.id);
+    await settle(payment!.gatewayRef, payment!.amount);
+
+    await cancelOrder(ctx.db, {
+      orderId: created.order.id,
+      actor: { type: 'staff', id: ctx.adminId, label: 'Admin Tes' },
+      reason: 'Pelanggan membatalkan setelah pembayaran',
+      byAdmin: true,
+    });
+
+    const [paidAttempt] = await listPaymentsForOrder(ctx.db, created.order.id);
+    const [refund] = await getRefundsForOrder(ctx.db, created.order.id);
+    expect(paidAttempt!.status).toBe('paid');
+    expect(refund!.status).toBe('queued');
+
+    await completeRefund(
+      ctx.db,
+      refund!.id,
+      { channel: 'gateway_manual', reference: 'MANUAL-REFUND-002' },
+      { id: ctx.adminId, label: 'Admin Tes' },
+    );
+
+    const [refundedAttempt] = await listPaymentsForOrder(ctx.db, created.order.id);
+    expect(refundedAttempt!.status).toBe('refunded');
   });
 
   it('order yang sudah selesai tidak bisa dibatalkan', async () => {
@@ -218,5 +252,25 @@ describe('konsistensi cancel order dan payment', () => {
         byAdmin: true,
       }),
     ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+  });
+});
+
+
+describe('webhook recovery', () => {
+  it('memproses ulang event yang tersimpan tetapi belum ditandai selesai', async () => {
+    const created = await newQrisOrder('081234560401');
+    const [payment] = await listPaymentsForOrder(ctx.db, created.order.id);
+    const eventId = `retry-${crypto.randomUUID()}`;
+    const body = { eventId, gatewayRef: payment!.gatewayRef, status: 'settled' as const, amount: payment!.amount, paidAt: new Date().toISOString() };
+    await ctx.db.execute(sql`
+      INSERT INTO webhook_events (event_id, gateway_ref, event_type, payload)
+      VALUES (${eventId}, ${payment!.gatewayRef}, 'settled', ${JSON.stringify(body)}::jsonb)
+    `);
+    const rawBody = JSON.stringify(body);
+    const result = await handlePaymentWebhook(ctx.db, { rawBody, signature: signWebhookPayload(rawBody) });
+    expect(result.outcome).toBe('processed');
+    const eventResult = await ctx.db.execute(sql`SELECT processed_at FROM webhook_events WHERE event_id = ${eventId}`);
+    expect(eventResult.rows[0]?.processed_at).not.toBeNull();
+    expect((await listPaymentsForOrder(ctx.db, created.order.id))[0]!.status).toBe('paid');
   });
 });

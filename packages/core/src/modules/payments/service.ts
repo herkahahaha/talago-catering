@@ -385,7 +385,10 @@ export async function markPaymentStatus(
   return updated.length > 0;
 }
 
-/** true bila event ini belum pernah diproses (insert berhasil). */
+/**
+ * Resume events persisted by a previous request that crashed before processing.
+ * processedAt is written only after the business effects have completed.
+ */
 export async function recordWebhookEvent(
   exec: Executor,
   input: { eventId: string; gatewayRef: string; eventType: string; payload: Record<string, unknown> | null },
@@ -400,7 +403,13 @@ export async function recordWebhookEvent(
     })
     .onConflictDoNothing({ target: webhookEvents.eventId })
     .returning({ id: webhookEvents.id });
-  return inserted.length > 0;
+  if (inserted.length > 0) return true;
+  const [existing] = await exec
+    .select({ processedAt: webhookEvents.processedAt })
+    .from(webhookEvents)
+    .where(eq(webhookEvents.eventId, input.eventId))
+    .limit(1);
+  return existing?.processedAt === null;
 }
 
 export async function markWebhookProcessed(exec: Executor, eventId: string): Promise<void> {
