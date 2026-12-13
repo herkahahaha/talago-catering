@@ -8,7 +8,6 @@ import { getEnv } from '../../env';
 import type { ChargeInput, ChargeResult, PaymentGateway } from './gateways/types';
 import { MockPaymentGateway } from './gateways/mock';
 import { assertPaymentMethodAllowed } from './policy';
-export type { ChargeInput, ChargeResult, PaymentGateway } from './gateways/types';
 /** Bentuk minimal order yang dibutuhkan modul payment (tanpa impor modul order). */
 export interface PayableOrder {
   id: string;
