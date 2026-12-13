@@ -10,7 +10,7 @@
 
 ## 1. Konteks
 
-Payment module saat ini menyediakan kontrak `PaymentGateway`, implementasi `MockPaymentGateway`, dan service pembayaran yang menyimpan hasil charge dalam model domain bersama.
+Payment module telah diarahkan ke struktur provider adapter: kontrak bersama di `gateways/types.ts`, adapter terpisah per provider, policy capability di `policy/`, dan service pembayaran sebagai pemilik lifecycle/persistence.
 
 Kondisi baseline yang ditemukan pada `main`:
 
@@ -20,7 +20,7 @@ Kondisi baseline yang ditemukan pada `main`:
 - Webhook publik memakai kontrak generik `x-payment-signature` dan payload internal `WebhookPaymentInput`. Format header, signature, dan payload provider tidak boleh diasumsikan identik.
 - UI checkout dan halaman status sudah ada. Integrasi ini seharusnya mengubah backend dan kontrak seperlunya, bukan membangun checkout baru.
 
-Branch `feat/doku-payment-gateway` sudah memiliki file awal `packages/core/src/modules/payments/doku.ts`. File tersebut adalah scaffold eksploratif, belum tervalidasi terhadap seluruh kontrak resmi DOKU dan belum boleh dipakai sebagai implementasi produksi.
+Scaffold awal `payments/doku.ts` yang berisi endpoint dan signature asumtif telah dihapus. DOKU kini memiliki boundary terpisah di `gateways/doku/`; modul-modulnya masih berupa skeleton yang sengaja belum mengirim request sampai dokumentasi produk/API merchant diverifikasi.
 
 ## 2. Tujuan dan non-goals
 
@@ -45,10 +45,12 @@ Branch `feat/doku-payment-gateway` sudah memiliki file awal `packages/core/src/m
 
 ### D1 — DOKU mengikuti boundary PaymentGateway
 
-DOKU ditempatkan sebagai adapter di modul payments dan dipilih melalui factory berdasarkan `PAYMENT_GATEWAY=doku`. Adapter tidak boleh membuat transaksi DB atau mengubah state order secara langsung. Adapter hanya:
+DOKU ditempatkan sebagai adapter di `gateways/doku/` dan dipilih melalui provider registry/factory berdasarkan `PAYMENT_GATEWAY=doku`. Adapter tidak boleh membuat transaksi DB atau mengubah state order secara langsung. Adapter hanya:
 - meminta token dan membuat charge ke API DOKU;
 - mengembalikan hasil dalam bentuk `ChargeResult`;
 - memverifikasi notifikasi provider dan menormalisasi event provider ke kontrak internal.
+
+Kontrak dan capability berada di `gateways/types.ts`; kemampuan provider diekspos melalui `PaymentGatewayCapabilities`. `policy/` memutuskan apakah metode pembayaran boleh dipakai berdasarkan capability, bukan berdasarkan asumsi UI. Xendit dan Midtrans memiliki boundary adapter tersendiri, tetapi belum diaktifkan/diimplementasikan.
 
 Service pembayaran tetap menjadi pemilik penyimpanan payment, status, idempotency, dan relasi order.
 
@@ -81,9 +83,13 @@ Urutan wajib: verifikasi signature → parse payload → normalisasi status dan 
 
 Kontrak interface webhook perlu diperluas secara backward-compatible atau route webhook provider-specific ditambahkan. Pilihan final ditetapkan setelah format notifikasi DOKU yang digunakan merchant dikonfirmasi.
 
-### D5 — Tidak ada perubahan gateway default otomatis
+### D5 — Payment policy terpisah dari provider
 
-`mock` tetap menjadi default. DOKU hanya aktif jika `PAYMENT_GATEWAY=doku` dan seluruh konfigurasi wajib lolos validasi. Rollback operasional dilakukan dengan mengembalikan konfigurasi ke `mock`; pembayaran yang sudah dibuat oleh DOKU tetap perlu direkonsiliasi dan tidak boleh dianggap lunas hanya karena gateway diganti.
+Aturan domain/regulasi (metode yang boleh digunakan, batas transaksi, kelengkapan data customer, dan aturan bisnis lain) harus berada pada policy layer, bukan disalin ke setiap adapter. Capability provider hanya menyatakan fitur teknis yang tersedia; policy menentukan apakah fitur tersebut boleh digunakan dalam konteks bisnis. Perubahan regulasi dapat diterapkan pada policy tanpa mengubah integrasi API provider.
+
+### D6 — Tidak ada perubahan gateway default otomatis
+
+`mock` tetap menjadi default. DOKU hanya boleh aktif jika `PAYMENT_GATEWAY=doku`, adapter telah diimplementasikan dan diuji, serta seluruh konfigurasi wajib lolos validasi. Penambahan nilai `doku` pada env enum belum berarti adapter siap dipakai. Rollback operasional dilakukan dengan mengembalikan konfigurasi ke `mock`; pembayaran yang sudah dibuat oleh DOKU tetap perlu direkonsiliasi dan tidak boleh dianggap lunas hanya karena gateway diganti.
 
 ## 4. Invariants
 
@@ -124,7 +130,7 @@ Kontrak interface webhook perlu diperluas secara backward-compatible atau route 
 
 Rollback harus dilakukan berlapis:
 
-1. **Konfigurasi:** ubah `PAYMENT_GATEWAY` kembali ke `mock`; hentikan pembuatan charge DOKU baru.
+1. **Konfigurasi:** ubah `PAYMENT_GATEWAY` kembali ke `mock`; hentikan pembuatan charge provider baru.
 2. **Webhook:** nonaktifkan route/provider DOKU atau tolak event baru setelah memastikan tidak ada transaksi DOKU pending yang masih perlu callback.
 3. **Kode:** revert commit adapter dan integrasi setelah transaksi pending direkonsiliasi. Jangan menghapus data payment DOKU yang sudah tersimpan.
 4. **Schema:** hindari rollback destruktif. Jika migrasi enum/kolom sudah dipakai, rollback schema hanya melalui migrasi kompensasi setelah memastikan tidak ada row yang memakai nilai baru.
