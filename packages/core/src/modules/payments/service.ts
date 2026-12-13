@@ -1,10 +1,14 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { desc, eq, sql } from 'drizzle-orm';
 import type { PaymentDto, PaymentInstructionsDto, PaymentMethod } from '@catering/contracts';
 import { payments, webhookEvents } from './schema';
 import type { Executor } from '../../db/client';
 import { AppError, randomToken } from '../../lib/ids';
 import { getEnv } from '../../env';
+import type { ChargeInput, ChargeResult, PaymentGateway } from './gateways/types';
+import { MockPaymentGateway } from './gateways/mock';
+import { assertPaymentMethodAllowed } from './policy';
+export type { ChargeInput, ChargeResult, PaymentGateway } from './gateways/types';
 /** Bentuk minimal order yang dibutuhkan modul payment (tanpa impor modul order). */
 export interface PayableOrder {
   id: string;
@@ -14,78 +18,6 @@ export interface PayableOrder {
 }
 
 export type PaymentRow = typeof payments.$inferSelect;
-
-export interface ChargeInput {
-  orderId: string;
-  orderNo: string;
-  amount: number;
-  method: PaymentMethod;
-  expiresAt: Date;
-  customerName: string;
-}
-
-export interface ChargeResult {
-  gatewayRef: string;
-  reference: string;
-  instructions: string;
-  expiresAt: Date;
-  payload: Record<string, unknown>;
-}
-
-export interface PaymentGateway {
-  readonly name: string;
-  createCharge(input: ChargeInput): Promise<ChargeResult>;
-  verifyWebhook(rawBody: string, signature: string | null): boolean;
-}
-
-/**
- * Gateway simulasi untuk pengembangan. Kontraknya sengaja sama dengan
- * gateway asli sehingga Midtrans/Xendit cukup mengganti implementasi.
- */
-export class MockPaymentGateway implements PaymentGateway {
-  readonly name = 'mock';
-
-  async createCharge(input: ChargeInput): Promise<ChargeResult> {
-    const gatewayRef = `MOCK-${input.orderNo}-${randomToken(6)}`;
-    const suffix = randomBytes(4).toString('hex').toUpperCase();
-    if (input.method === 'qris') {
-      return {
-        gatewayRef,
-        reference: `QRIS-SIM-${suffix}`,
-        instructions:
-          `Mode simulasi: QRIS ${gatewayRef}. Pindai di aplikasi pembayaran, ` +
-          `atau tekan "Simulasikan pembayaran" di halaman status untuk melunasi.`,
-        expiresAt: input.expiresAt,
-        payload: { simulated: true, method: 'qris' },
-      };
-    }
-    if (input.method === 'va') {
-      const vaNumber = `8808${randomBytes(5)
-        .toString('hex')
-        .replace(/[a-f]/g, (c) => String(c.charCodeAt(0) % 10))}`;
-      return {
-        gatewayRef,
-        reference: vaNumber,
-        instructions:
-          `Transfer ke nomor VA ${vaNumber} sebesar Rp ${input.amount.toLocaleString('id-ID')}. ` +
-          `Mode simulasi: tekan "Simulasikan pembayaran" di halaman status.`,
-        expiresAt: input.expiresAt,
-        payload: { simulated: true, method: 'va', vaNumber },
-      };
-    }
-    return {
-      gatewayRef,
-      reference: gatewayRef,
-      instructions: 'Pembayaran tunai dicatat oleh admin. Order akan ditandai lunas setelah kas diterima.',
-      expiresAt: input.expiresAt,
-      payload: { simulated: true, method: 'cash' },
-    };
-  }
-
-  verifyWebhook(rawBody: string, signature: string | null): boolean {
-    return verifyHmacSignature(rawBody, signature, getEnv().PAYMENT_WEBHOOK_SECRET);
-  }
-}
 
 export function verifyHmacSignature(rawBody: string, signature: string | null, secret: string): boolean {
   if (!signature) return false;
@@ -104,14 +36,14 @@ let gateway: PaymentGateway | null = null;
 export function getPaymentGateway(): PaymentGateway {
   if (gateway) return gateway;
   const configured = getEnv().PAYMENT_GATEWAY;
-  if (configured !== 'mock') {
-    throw new AppError(
-      'PAYMENT_ERROR',
-      `Gateway "${configured}" belum diimplementasikan. Gunakan PAYMENT_GATEWAY=mock.`,
-    );
+  if (configured === 'mock') {
+    gateway = new MockPaymentGateway();
+    return gateway;
   }
-  gateway = new MockPaymentGateway();
-  return gateway;
+  throw new AppError(
+    'PAYMENT_ERROR',
+    `Gateway "${configured}" belum siap diaktifkan. Adapter harus diimplementasikan dan diverifikasi terlebih dahulu.`,
+  );
 }
 
 export function toPaymentDto(row: PaymentRow): PaymentDto {
@@ -172,8 +104,10 @@ export async function createPaymentForOrder(
   }
 
   const method = options.method ?? existing?.method ?? 'qris';
+  const paymentGateway = getPaymentGateway();
+  assertPaymentMethodAllowed(paymentGateway, method);
   const expiresAt = order.holdExpiresAt ?? new Date(Date.now() + 10 * 60_000);
-  const charge = await getPaymentGateway().createCharge({
+  const charge = await paymentGateway.createCharge({
     orderId: order.id,
     orderNo: order.orderNo,
     amount: order.total,
