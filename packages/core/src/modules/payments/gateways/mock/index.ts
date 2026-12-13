@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { PaymentGateway, ChargeInput, ChargeResult } from '../types';
-import { getEnv } from '../../../env';
+import { getEnv } from '../../../../env';
 
 export class MockPaymentGateway implements PaymentGateway {
   readonly name = 'mock';
