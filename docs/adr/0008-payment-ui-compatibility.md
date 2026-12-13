@@ -1,11 +1,11 @@
 # ADR 0008 — Kontrak pembayaran yang kompatibel dengan UI status pesanan
 
-- **Status:** Diusulkan
+- **Status:** Diterima
 - **Tanggal:** 2026-12-13
 - **Berkaitan dengan:** ADR 0007 (payment gateway adapter), kontrak `PaymentDto`, `PaymentInstructionsDto`, dan `OrderDto`
 - **Ruang lingkup:** Menjaga kompatibilitas halaman status pesanan saat provider pembayaran diganti; tidak mengubah desain visual frontend atau mengaktifkan provider produksi.
 
-> ADR ini dibuat berdasarkan halaman status pesanan Catering Sintang yang sudah berjalan. Ini adalah keputusan desain yang diusulkan; bukan klaim bahwa seluruh action UI sudah tersedia di backend.
+> ADR ini dibuat berdasarkan halaman status pesanan Catering Sintang yang sudah berjalan. Kontrak presentation dan action availability telah mulai diimplementasikan; pekerjaan lifecycle regenerate dan integrasi UI tetap terpisah.
 
 ## 1. Konteks UI saat ini
 
@@ -131,7 +131,20 @@ Contoh discriminator konseptual: `qris | virtual_account | redirect | cash`. Ini
 - Tambahkan test kontrak untuk mock QRIS, VA, cash, provider redirect, expiry terpisah, serta action availability.
 - Update UI secara incremental; jangan mengubah timeline order menjadi payment status.
 
-## 6. Non-goals
+## 6. Status implementasi
+
+Sudah diimplementasikan secara additive:
+- `PaymentPresentationDto` sebagai discriminated union untuk QRIS, VA, redirect, cash, dan fallback generic.
+- Mapper payload tersimpan ke presentation DTO; URL image/checkout hanya diekspos bila HTTPS valid.
+- Field `presentation` pada `PaymentDto` dan `PaymentInstructionsDto`, tanpa menghapus field legacy.
+- `OrderDto.availableActions` untuk simulasi, regenerate, dan pembatalan berdasarkan state order/payment, hold, cutoff, gateway, dan environment.
+
+Belum diimplementasikan atau diverifikasi:
+- Regenerate attempt yang aman terhadap concurrency serta pembatalan attempt lama di provider.
+- Test kontrak dan integrasi frontend.
+- Lint, typecheck, test, dan build.
+
+## 7. Non-goals
 
 - Tidak menetapkan desain visual baru.
 - Tidak mengasumsikan response atau channel API DOKU/Midtrans/Xendit yang belum diverifikasi.

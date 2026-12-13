@@ -17,6 +17,8 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - `ChargeInput` memiliki `customerName`, tetapi service mengirim string kosong.
 - API webhook menerima `x-payment-signature` dan payload internal generik.
 - Checkout dan payment instructions sudah tersedia; tidak perlu membuat checkout flow baru.
+- `PaymentPresentationDto` dan mapper sudah tersedia untuk QRIS, VA, redirect HTTPS, cash, dan fallback generic.
+- `OrderDto.availableActions` sudah mengekspos simulasi, regenerate, dan cancel availability berdasarkan state server; endpoint tetap menjadi otoritas final.
 
 ## Prinsip implementasi
 
