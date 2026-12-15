@@ -206,7 +206,7 @@ export function normalizeDokuQrisResponse(response: DokuQrisResponse, input: Cha
     instructions: 'Pindai kode QRIS melalui aplikasi bank atau dompet digital yang mendukung QRIS.',
     expiresAt, payload: {
       qrPayload: response.qrContent,
-      ...(response.partnerReferenceNo ? { partnerReferenceNo: response.partnerReferenceNo } : {}),
+      partnerReferenceNo: response.partnerReferenceNo ?? input.idempotencyKey ?? input.orderId,
       ...(response.terminalId ? { terminalId: response.terminalId } : {}),
       provider: 'doku',
     },
