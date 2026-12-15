@@ -26,7 +26,7 @@ let ctx: TestContext;
 beforeAll(async () => {
   ctx = await setupTestDatabase();
   await useTestOrderLimit(ctx);
-  await configureDay(ctx, ctx.date, { maxRegular: 200, maxPo: 500, holdCeiling: 200 });
+  await configureDay(ctx, ctx.date, { maxRegular: 200, maxPo: 5_000, holdCeiling: 200 });
 });
 
 afterAll(async () => {
