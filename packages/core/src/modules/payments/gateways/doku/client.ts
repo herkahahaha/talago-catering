@@ -13,6 +13,7 @@ export class DokuHttpError extends Error {
     message: string,
     readonly status: number,
     readonly providerCode?: string,
+    readonly requestId?: string,
   ) {
     super(message);
     this.name = 'DokuHttpError';
@@ -38,7 +39,11 @@ export class DokuHttpClient {
     }
   }
 
-  async request<T>(endpoint: string, options: DokuRequestOptions = {}): Promise<T> {
+  async request<T>(
+    endpoint: string,
+    options: DokuRequestOptions = {},
+    context: { requestId?: string } = {},
+  ): Promise<T> {
     const url = new URL(endpoint.replace(/^\//, ''), this.baseUrl.href.endsWith('/')
       ? this.baseUrl
       : `${this.baseUrl.href}/`);
@@ -58,9 +63,9 @@ export class DokuHttpClient {
       });
     } catch (error) {
       if (signal.aborted) {
-        throw new DokuHttpError('Request ke DOKU timeout atau dibatalkan.', 0);
+        throw new DokuHttpError('Request ke DOKU timeout atau dibatalkan.', 0, undefined, context.requestId);
       }
-      throw new DokuHttpError('Tidak dapat terhubung ke DOKU.', 0);
+      throw new DokuHttpError('Tidak dapat terhubung ke DOKU.', 0, undefined, context.requestId);
     }
 
     const responseText = await response.text();
@@ -83,12 +88,13 @@ export class DokuHttpClient {
         `DOKU merespons HTTP ${response.status}.`,
         response.status,
         providerCode === undefined ? undefined : String(providerCode),
+        context.requestId,
       );
     }
 
     if (responseText.length === 0) return undefined as T;
     if (responseBody === undefined) {
-      throw new DokuHttpError('Response DOKU bukan JSON yang valid.', response.status);
+      throw new DokuHttpError('Response DOKU bukan JSON yang valid.', response.status, undefined, context.requestId);
     }
     return responseBody as T;
   }
