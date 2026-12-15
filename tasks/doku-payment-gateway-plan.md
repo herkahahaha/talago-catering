@@ -58,7 +58,7 @@ DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint
 - **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Untuk SNAP DGPC, Merchant BIN dipetakan per bank: BCA/BRI/Mandiri memakai digit terakhir sebagai Prefix Customer No, sedangkan BSI `202020` adalah pengecualian dengan Partner Service ID `2020` dan prefix `20`. Partner Service ID di-left-pad dengan spasi hingga 8 karakter. Unit test request/response QRIS dan transport adapter dengan HTTP fixture sudah ditulis; eksekusi suite masih perlu diverifikasi lokal. Credential DOKU tetap mengikuti konvensi env file staging/production yang sudah ada.
 - **Adapter integration tests** memakai injectable HTTP transport dan deterministic fixtures untuk request/response, timeout, error mapping, webhook verification, duplicate/invalid callback, amount/reference mismatch, dan reconciliation integration.
 - **Application lifecycle tests** tetap memakai Mock Gateway untuk membuktikan checkout, persistence, settlement, failure, expiry, dan idempotency pada domain aplikasi.
-- **Provider sandbox tests** opt-in dan terpisah, membutuhkan credential dan koneksi DOKU.
+- **Provider sandbox tests** opt-in dan terpisah, membutuhkan credential dan koneksi DOKU. Suite tersedia melalui `pnpm --filter @catering/core test:sandbox`; suite ini tidak berjalan pada default unit/integration command.
 
 Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas DOKU. DOKU unit dan adapter integration tests wajib lulus terpisah.
 
@@ -70,15 +70,17 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [x] Implementasikan endpoint-specific request signing/headers untuk QRIS SNAP dan VA DGPC v1.1; adapter tests memakai HTTP fixtures.
 - [x] Implementasikan VA DGPC per bank; capability tetap nonaktif sampai webhook verification/lifecycle dan sandbox diverifikasi.
 - [x] Terapkan timeout transport (15 detik default, injectable), correlation ID (`X-EXTERNAL-ID`), error mapping aman, dan sanitasi error; credential/body mentah tidak dimasukkan ke error aplikasi.
-- [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda; perlu strategi inquiry/idempotency provider yang terverifikasi sebelum retry otomatis.
+- [ ] Selesaikan recovery outcome tidak diketahui. QRIS Query sudah tersedia untuk transaksi dengan provider reference, tetapi timeout sebelum reference diterima tetap belum dapat dipulihkan otomatis; VA inquiry dan idempotency provider belum terverifikasi.
 
 ## Phase 3 — Webhook dan lifecycle
 
 - [x] Route webhook menerima header SNAP DOKU dan meneruskan method + exact request path ke adapter.
 - [x] Verifikasi notification signature SNAP DGPC VA v1.1 dengan HMAC-SHA512, access token dari Authorization, X-TIMESTAMP, X-PARTNER-ID, X-EXTERNAL-ID, CHANNEL-ID, serta request path URL merchant.
 - [x] Normalisasi VA payment notification menjadi event domain-neutral; gunakan pipeline existing untuk dedupe, amount/reference matching, audit, dan state transition.
-- [ ] Konfirmasi format notifikasi QRIS. QRIS SNAP menyediakan Query QRIS endpoint, tetapi kontrak HTTP callback QRIS belum dibuktikan untuk provisioning merchant ini.
-- [ ] Implementasikan inquiry/reconciliation untuk QRIS dan VA guna memulihkan outcome create-charge yang timeout/unknown sebelum retry.
+- [ ] Konfirmasi format notifikasi QRIS atau gunakan QRIS Query melalui proses reconciliation admin/terjadwal. Query adapter tersedia, tetapi belum dihubungkan ke state transition aplikasi.
+- [x] Implementasikan QRIS Query adapter bertanda tangan untuk transaksi yang memiliki provider reference, termasuk validasi identitas transaksi, amount, paidTime, dan status SNAP 00–07.
+- [ ] Implementasikan alur reconciliation aplikasi yang mengubah hasil inquiry terverifikasi menjadi lifecycle state transition.
+- [ ] Konfirmasi VA inquiry DGPC v1.1 dan kompatibilitasnya untuk keempat bank merchant sebelum implementasi.
 
 ## Phase 4 — Sandbox QA
 
@@ -107,3 +109,13 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - QRIS SNAP exposes Query QRIS at `POST /snap-adapter/b2b/v1.0/qr/qr-mpm-query`. Its documented request requires `originalReferenceNo`, `originalPartnerReferenceNo`, `serviceCode: "47"`, and `merchantId`; response status is returned through `latestTransactionStatus`. This can reconcile a charge after a successful create response, but does not by itself recover a create timeout if DOKU's `referenceNo` was never received.
 - DOKU's published VA Check Status API documents `POST /v1.0/transfer-va/status` with `partnerServiceId`, `customerNo`, and `virtualAccountNo`. Its documentation is older than the DGPC v1.1 create endpoint, so version/bank compatibility must be confirmed against this merchant's BCA/BRI/Mandiri/BSI provisioning before relying on it.
 - No provider idempotency guarantee has been confirmed for the current QRIS/VA create endpoints. Keep `supportsIdempotency: false`; never retry an ambiguous create automatically. Inquiry support and an explicit manual-reconciliation state remain open.
+
+
+### QRIS Query adapter
+
+- Endpoint: `POST /snap-adapter/b2b/v1.0/qr/qr-mpm-query`, service code `47`.
+- Request menggunakan provider `referenceNo` dan partner reference dari create request; response wajib cocok pada kedua reference dan service code.
+- Status SNAP dipetakan: `00` settled, `01/02/03` pending, `04` refunded, `05` canceled, `06` failed, `07` not found.
+- Status settled wajib membawa amount IDR yang sama dengan nominal payment dan `paidTime` valid.
+- Inquiry QRIS belum memulihkan create timeout ketika provider reference tidak pernah diterima. Status `not_found` tidak boleh ditafsirkan sebagai izin retry otomatis.
+- VA inquiry belum diaktifkan karena kompatibilitas endpoint Check Status yang dipublikasikan belum dikonfirmasi terhadap merchant DGPC v1.1.
