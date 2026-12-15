@@ -21,7 +21,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Unit tests injectable HTTP transport menggunakan fetch fixture.
 - [x] Adapter integration test QRIS dengan injectable HTTP transport dan deterministic fixtures.
 - [x] Unit contract tests VA DGPC empat bank, BIN padding, channel mapping, serta response normalization.
-- [ ] Signature tests memakai fixed cryptographic vectors/key pair.
+- [x] Signature tests memakai fixed HMAC-SHA512 vector dan RSA-SHA256 key pair verification.
 - [ ] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi.
 - [ ] Sandbox suite opt-in dan terpisah dari default test command.
 
