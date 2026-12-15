@@ -8,24 +8,24 @@ const enabled = process.env.DOKU_SANDBOX_TESTS === '1';
 const sandboxDescribe = enabled ? describe.sequential : describe.skip;
 
 sandboxDescribe('DOKU sandbox acceptance', () => {
-  const config = getDokuConfig();
-
-  if (new URL(config.apiBaseUrl).hostname !== 'api-sandbox.doku.com') {
-    throw new Error('Sandbox test hanya boleh berjalan dengan DOKU_API_BASE_URL=https://api-sandbox.doku.com.');
+  function createSandboxGateway(): { gateway: DokuPaymentGateway; config: ReturnType<typeof getDokuConfig> } {
+    const config = getDokuConfig();
+    if (new URL(config.apiBaseUrl).hostname !== 'api-sandbox.doku.com') {
+      throw new Error('Sandbox test hanya boleh berjalan dengan DOKU_API_BASE_URL=https://api-sandbox.doku.com.');
+    }
+    return { gateway: new DokuPaymentGateway({ config }), config };
   }
 
-  const gateway = new DokuPaymentGateway({ config });
-  const expiresAt = new Date(Date.now() + 15 * 60_000);
-  const baseInput: Omit<ChargeInput, 'method' | 'channel'> = {
-    orderId: randomUUID(),
-    orderNo: 'SBX-' + Date.now(),
-    amount: 1000,
-    expiresAt,
-    customerName: 'DOKU Sandbox Test',
-    idempotencyKey: 'sbx-' + randomUUID(),
-  };
-
   it('creates a QRIS charge and queries its provider status', async () => {
+    const { gateway } = createSandboxGateway();
+    const baseInput: Omit<ChargeInput, 'method' | 'channel'> = {
+      orderId: randomUUID(),
+      orderNo: 'SBX-' + Date.now(),
+      amount: 1000,
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+      customerName: 'DOKU Sandbox Test',
+      idempotencyKey: 'sbx-' + randomUUID(),
+    };
     const charge = await gateway.createCharge({ ...baseInput, method: 'qris' });
     expect(charge.gatewayRef).toBeTruthy();
     expect(charge.reference).toBeTruthy();
@@ -40,11 +40,17 @@ sandboxDescribe('DOKU sandbox acceptance', () => {
     expect(['settled', 'pending', 'refunded', 'cancelled', 'failed', 'not_found']).toContain(inquiry.status);
   });
 
-  it.each(config.vaBanks)('creates a %s Virtual Account', async (bank) => {
+  it.each(['bca', 'bri', 'mandiri', 'bsi'] as const)('creates a %s Virtual Account', async (bank) => {
+    const { gateway, config } = createSandboxGateway();
+    if (!config.vaBanks.includes(bank)) {
+      throw new Error('Bank ' + bank + ' belum ada di DOKU_VA_BANKS untuk sandbox.');
+    }
     const charge = await gateway.createCharge({
-      ...baseInput,
       orderId: randomUUID(),
       orderNo: 'SBX-' + bank.toUpperCase() + '-' + Date.now(),
+      amount: 1000,
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+      customerName: 'DOKU Sandbox Test',
       idempotencyKey: 'sbx-' + randomUUID(),
       method: 'va',
       channel: bank,
