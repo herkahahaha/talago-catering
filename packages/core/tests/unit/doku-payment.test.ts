@@ -73,8 +73,8 @@ describe('DOKU VA DGPC request contract', () => {
     const vaInput: ChargeInput = { ...input, method: 'va', channel, orderNo: 'ORD-VA-123' };
     const request = buildDokuVaRequest(vaInput, config);
     expect(request.partnerServiceId).toBe('  ' + config.vaPartnerServiceIds[bank]);
-    expect(request.customerNo).toMatch(/^[0-9]{20}$/);
-    expect(request.virtualAccountNo).toBe(request.partnerServiceId + request.customerNo);
+    expect(request.customerNo).toBe('0');
+    expect(request.virtualAccountNo).toBe(request.partnerServiceId + '0');
     expect(request).toMatchObject({
       virtualAccountName: 'Pelanggan Test', trxId: 'ORD-VA-123',
       totalAmount: { value: '125000.00', currency: 'IDR' },
@@ -208,8 +208,8 @@ describe('DOKU VA adapter transport', () => {
     expect(headers.get('channel-id')).toBe('H2H');
     expect(JSON.parse(String(calls[1]?.init.body))).toMatchObject({
       partnerServiceId: '  190089',
-      customerNo: expect.stringMatching(/^[0-9]{20}$/),
-      virtualAccountNo: expect.stringMatching(/^  190089[0-9]{20}$/),
+      customerNo: '0',
+      virtualAccountNo: '  1900890',
       totalAmount: { value: '125000.00', currency: 'IDR' },
       additionalInfo: { channel: 'VIRTUAL_ACCOUNT_BCA' },
       virtualAccountTrxType: 'C',

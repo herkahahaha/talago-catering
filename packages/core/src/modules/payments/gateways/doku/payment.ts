@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { VirtualAccountBank } from '@catering/contracts';
 import type { DokuConfig } from './config';
 import type { ChargeInput, ChargeResult } from '../types';
@@ -65,8 +64,8 @@ export function buildDokuVaRequest(input: ChargeInput, config: DokuConfig): Doku
   if (!Number.isFinite(input.expiresAt.getTime())) throw new Error('Waktu kedaluwarsa VA tidak valid.');
 
   const partnerServiceId = bin.padStart(8, ' ');
-  const customerNo = BigInt('0x' + createHash('sha256').update(input.orderId).digest('hex'))
-    .toString(10).slice(0, 20).padStart(20, '0');
+  // DGPC: merchant sends its configured sub-BIN prefix; DOKU generates the final customerNo/VA suffix.
+  const customerNo = '0';
   return {
     partnerServiceId, customerNo, virtualAccountNo: partnerServiceId + customerNo,
     virtualAccountName: input.customerName.trim(), trxId: input.orderNo,
