@@ -6,6 +6,7 @@ import type { ChargeInput } from '../../src/modules/payments/gateways/types';
 
 const enabled = process.env.DOKU_SANDBOX_TESTS === '1';
 const sandboxDescribe = enabled ? describe : describe.skip;
+const SANDBOX_MINIMUM_PAYMENT_AMOUNT = 10_000;
 const hasAnyQrisConfig = [
   process.env.DOKU_QRIS_MERCHANT_ID,
   process.env.DOKU_QRIS_TERMINAL_ID,
@@ -26,7 +27,7 @@ sandboxDescribe('DOKU sandbox acceptance', () => {
     const baseInput: Omit<ChargeInput, 'method' | 'channel'> = {
       orderId: randomUUID(),
       orderNo: 'SBX-' + Date.now(),
-      amount: 1000,
+      amount: SANDBOX_MINIMUM_PAYMENT_AMOUNT,
       expiresAt: new Date(Date.now() + 15 * 60_000),
       customerName: 'DOKU Sandbox Test',
       idempotencyKey: 'sbx-' + randomUUID(),
@@ -53,14 +54,14 @@ sandboxDescribe('DOKU sandbox acceptance', () => {
     const charge = await gateway.createCharge({
       orderId: randomUUID(),
       orderNo: 'SBX-' + bank.toUpperCase() + '-' + Date.now(),
-      amount: 1000,
+      amount: SANDBOX_MINIMUM_PAYMENT_AMOUNT,
       expiresAt: new Date(Date.now() + 15 * 60_000),
       customerName: 'DOKU Sandbox Test',
       idempotencyKey: 'sbx-' + randomUUID(),
       method: 'va',
       channel: bank,
     });
-    expect(charge.gatewayRef).toMatch(/^\d+$/);
+    expect(charge.gatewayRef).toMatch(/^\\d+$/);
     expect(charge.reference).toBe(charge.gatewayRef);
   });
 });
