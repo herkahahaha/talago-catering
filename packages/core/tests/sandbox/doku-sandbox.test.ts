@@ -61,7 +61,7 @@ sandboxDescribe('DOKU sandbox acceptance', () => {
       method: 'va',
       channel: bank,
     });
-    expect(charge.gatewayRef).toMatch(/^\\d+$/);
+    expect(charge.gatewayRef).toMatch(/^\d+$/);
     expect(charge.reference).toBe(charge.gatewayRef);
   });
 });
