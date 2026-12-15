@@ -73,9 +73,11 @@ describe('DOKU VA DGPC request contract', () => {
     const vaInput: ChargeInput = { ...input, method: 'va', channel: bank, orderNo: 'ORD-VA-123' };
     const request = buildDokuVaRequest(vaInput, config);
     const merchantBin = config.vaMerchantBins[bank];
-    expect(request.partnerServiceId).toBe('   ' + merchantBin.slice(0, -1));
-    expect(request.customerNo).toBe(merchantBin.slice(-1));
-    expect(request.virtualAccountNo).toBe(request.partnerServiceId + merchantBin.slice(-1));
+    const partnerServiceId = bank === 'bsi' ? '2020' : merchantBin.slice(0, -1);
+    const customerNo = bank === 'bsi' ? '20' : merchantBin.slice(-1);
+    expect(request.partnerServiceId).toBe(partnerServiceId.padStart(8, ' '));
+    expect(request.customerNo).toBe(customerNo);
+    expect(request.virtualAccountNo).toBe(request.partnerServiceId + customerNo);
     expect(request).toMatchObject({
       virtualAccountName: 'Pelanggan Test', trxId: 'ORD-VA-123',
       totalAmount: { value: '125000.00', currency: 'IDR' },
