@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
-import type { PaymentDto, PaymentInstructionsDto, PaymentMethod } from '@catering/contracts';
+import type { PaymentDto, PaymentInstructionsDto, PaymentMethod, VirtualAccountBank } from '@catering/contracts';
 import { paymentChargeOutbox, payments, webhookEvents } from './schema';
 import type { Executor } from '../../db/client';
 import { AppError, randomToken } from '../../lib/ids';
@@ -19,6 +19,7 @@ export interface PayableOrder {
   orderNo: string;
   total: number;
   holdExpiresAt: Date | null;
+  customerName?: string | null;
 }
 
 export type PaymentRow = typeof payments.$inferSelect;
@@ -231,6 +232,7 @@ async function performCharge(
       method: outbox.method,
       expiresAt: outbox.expiresAt,
       customerName: outbox.customerName,
+      ...(outbox.channel ? { channel: outbox.channel as VirtualAccountBank } : {}),
       idempotencyKey: outbox.idempotencyKey,
     });
   } catch (error) {
@@ -455,10 +457,18 @@ export async function resumePendingCharges(
 export async function createPaymentForOrder(
   exec: Executor,
   order: PayableOrder,
-  options: { method?: PaymentMethod } = {},
+  options: { method?: PaymentMethod; vaBank?: VirtualAccountBank; customerName?: string | null } = {},
 ): Promise<{ payment: PaymentRow; instructions: PaymentInstructionsDto }> {
   const paymentGateway = getPaymentGateway();
   if (options.method) assertPaymentMethodAllowed(paymentGateway, options.method);
+  if (options.vaBank && (options.method ?? 'va') !== 'va') {
+    throw new AppError('VALIDATION_ERROR', 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.');
+  }
+  if (paymentGateway.name === 'doku' && (options.method ?? 'qris') === 'va') {
+    const allowedBanks = getEnv().DOKU_VA_BANKS.split(',').map((bank) => bank.trim().toLowerCase());
+    if (!options.vaBank) throw new AppError('VALIDATION_ERROR', 'Pilih bank untuk pembayaran Virtual Account.');
+    if (!allowedBanks.includes(options.vaBank)) throw new AppError('VALIDATION_ERROR', 'Bank VA tidak tersedia pada konfigurasi merchant.');
+  }
 
   const prepared = await exec.transaction(async (tx) => {
     // Kunci order agar regenerate bersamaan tidak membuat dua tagihan aktif.
@@ -529,7 +539,8 @@ export async function createPaymentForOrder(
       orderNo: order.orderNo,
       method,
       amount: order.total,
-      customerName: '',
+      customerName: options.customerName?.trim() || order.customerName?.trim() || '',
+      channel: options.vaBank ?? null,
       expiresAt,
     });
 

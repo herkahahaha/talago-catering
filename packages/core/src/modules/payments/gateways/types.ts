@@ -1,4 +1,4 @@
-import type { PaymentMethod } from '@catering/contracts';
+import type { PaymentMethod, VirtualAccountBank } from '@catering/contracts';
 
 export interface ChargeInput {
   orderId: string;
@@ -8,7 +8,7 @@ export interface ChargeInput {
   expiresAt: Date;
   customerName: string;
   /** Provider-specific channel selector, resolved from trusted server configuration. */
-  channel?: string;
+  channel?: VirtualAccountBank;
   /**
    * Kunci idempotensi yang dikirim ke provider. Nilainya stabil per payment
    * attempt sehingga dispatch yang diulang setelah crash tidak membuat charge

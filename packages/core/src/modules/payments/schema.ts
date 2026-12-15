@@ -63,6 +63,7 @@ export const paymentChargeOutbox = pgTable(
     method: text('method').$type<PaymentMethod>().notNull(),
     amount: integer('amount').notNull(),
     customerName: text('customer_name').notNull().default(''),
+    channel: text('channel'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     status: text('status').$type<PaymentChargeOutboxStatus>().notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
