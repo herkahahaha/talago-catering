@@ -5,7 +5,7 @@ import { DokuPaymentGateway } from '../../src/modules/payments/gateways/doku';
 import type { ChargeInput } from '../../src/modules/payments/gateways/types';
 
 const enabled = process.env.DOKU_SANDBOX_TESTS === '1';
-const sandboxDescribe = enabled ? describe.sequential : describe.skip;
+const sandboxDescribe = enabled ? describe : describe.skip;
 
 sandboxDescribe('DOKU sandbox acceptance', () => {
   function createSandboxGateway(): { gateway: DokuPaymentGateway; config: ReturnType<typeof getDokuConfig> } {
