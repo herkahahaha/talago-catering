@@ -30,6 +30,8 @@ import {
 import {
   claimWebhookEvent,
   createPaymentForOrder,
+  inquirePaymentCharge,
+  markPaymentChargeReconciled,
   getLatestPaymentForOrder,
   getPaymentByGatewayRef,
   getPaymentGateway,
@@ -534,6 +536,77 @@ export async function handlePaymentWebhook(
     // Lepas lease agar retry provider dapat memproses ulang tanpa menunggu
     // kedaluwarsa. Kegagalan pelepasan tidak menutupi error asli.
     await releaseWebhookClaim(exec, data.eventId, claim.leaseToken, 'processing_failed').catch(() => {});
+    throw error;
+  }
+}
+
+export interface PaymentInquiryReconciliationResult {
+  status: 'settled' | 'pending' | 'refunded' | 'cancelled' | 'failed' | 'not_found';
+  outcome: WebhookOutcome | 'unchanged' | 'in_progress';
+  orderId?: string;
+}
+
+/**
+ * Admin-triggered reconciliation for a QRIS create request whose outcome was
+ * ambiguous. It never retries create-charge; it only queries DOKU and routes a
+ * confirmed terminal result through the existing webhook lifecycle pipeline.
+ */
+export async function reconcilePaymentByInquiry(
+  exec: Database,
+  paymentId: string,
+): Promise<PaymentInquiryReconciliationResult> {
+  const inquiry = await inquirePaymentCharge(exec, paymentId);
+  const { payment, gatewayRef, result } = inquiry;
+
+  if (result.status === 'not_found') {
+    await recordAudit(exec, {
+      actor: { type: 'staff', label: 'payment-reconciliation' },
+      entity: 'payment',
+      entityId: payment.id,
+      action: 'payment_inquiry_not_found',
+      after: { provider: 'doku', method: payment.method, partnerReferenceNo: inquiry.partnerReferenceNo },
+    });
+    return { status: result.status, outcome: 'unchanged', orderId: payment.orderId };
+  }
+
+  await markPaymentChargeReconciled(exec, payment.id, gatewayRef);
+
+  if (result.status === 'pending' || result.status === 'refunded') {
+    await recordAudit(exec, {
+      actor: { type: 'staff', label: 'payment-reconciliation' },
+      entity: 'payment',
+      entityId: payment.id,
+      action: 'payment_inquiry_result',
+      after: { provider: 'doku', method: payment.method, status: result.status, gatewayRef },
+    });
+    return { status: result.status, outcome: 'unchanged', orderId: payment.orderId };
+  }
+
+  const data: WebhookPaymentInput = {
+    eventId: `doku-inquiry-${payment.id}-${result.status}-${result.paidAt ?? 'no-paid-time'}`,
+    gatewayRef,
+    status: result.status === 'settled' ? 'settled' : 'failed',
+    amount: result.amount ?? payment.amount,
+    ...(result.paidAt ? { paidAt: result.paidAt } : {}),
+  };
+  const claim = await claimWebhookEvent(exec, {
+    eventId: data.eventId,
+    gatewayRef: data.gatewayRef,
+    eventType: data.status,
+    payload: data as unknown as Record<string, unknown>,
+  });
+  if (claim.state === 'processed') {
+    return { status: result.status, outcome: 'duplicate', orderId: payment.orderId };
+  }
+  if (claim.state === 'in_flight') {
+    return { status: result.status, outcome: 'in_progress', orderId: payment.orderId };
+  }
+
+  try {
+    const processed = await processClaimedWebhook(exec, data, claim.leaseToken);
+    return { status: result.status, outcome: processed.outcome, orderId: processed.orderId ?? payment.orderId };
+  } catch (error) {
+    await releaseWebhookClaim(exec, data.eventId, claim.leaseToken, 'inquiry_processing_failed').catch(() => {});
     throw error;
   }
 }
