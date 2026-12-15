@@ -76,6 +76,19 @@ export class DokuPaymentGateway implements PaymentGateway {
         },
         body,
       }, { requestId });
+      const responseCode = response.responseCode;
+      if (responseCode && !responseCode.startsWith('200')) {
+        throw new AppError(
+          'PAYMENT_ERROR',
+          'DOKU menolak pembuatan tagihan ' + input.method.toUpperCase() + '.',
+          {
+            details: {
+              providerCode: responseCode,
+              outcomeUnknown: responseCode.startsWith('5'),
+            },
+          },
+        );
+      }
       return input.method === 'qris'
         ? normalizeDokuQrisResponse(response as DokuQrisResponse, input)
         : normalizeDokuVaResponse(response as DokuVaResponse, input);
