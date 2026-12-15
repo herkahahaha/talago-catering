@@ -12,7 +12,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Tambahkan contoh konfigurasi sandbox dan production tanpa secret.
 - [x] Tambahkan input pemilihan bank VA dan validasi allowlist pada checkout; simpan channel ke outbox.
 - [x] Pastikan customer name diteruskan ke `ChargeInput`.
-- [x] Terima Merchant BIN SNAP DGPC dari merchant dan derivasi Partner Service ID + Prefix Customer No per bank.
+- [x] Terima Merchant BIN SNAP DGPC dari merchant dan derivasi Partner Service ID + Prefix Customer No per bank (BSI exception: `202020` → Partner Service ID `2020`, prefix `20`).
 - [x] Implementasikan request builder/response normalization VA DGPC per bank; aktivasi tetap menunggu webhook.
 
 ## Task 2 — Automated testing (terpisah dari Mock Gateway)
@@ -32,7 +32,8 @@ Branch: `feat/doku-payment-gateway`
 - [x] Integrasikan endpoint-specific headers dan transaction signing ke request builder untuk QRIS SNAP.
 - [x] Implementasikan VA DGPC per bank dengan shared SNAP signing/transport; capability tetap disabled sampai webhook siap.
 - [x] Tambahkan credential DOKU ke env file staging/production yang sudah ada tanpa membuat file credential terpisah.
-- [ ] Tambahkan timeout, correlation ID, error mapping, sanitasi log, dan idempotency.
+- [x] Tambahkan timeout transport (15 detik default, configurable untuk test), correlation ID via `X-EXTERNAL-ID`, dan error mapping dengan metadata provider yang disanitasi.
+- [ ] Verifikasi dukungan idempotency/inquiry DOKU untuk menangani timeout dengan outcome tidak diketahui; jangan retry create-charge secara otomatis sebelum kontraknya jelas.
 - [ ] Simpan hanya provider response yang sudah disanitasi.
 
 ## Task 4 — Webhook
