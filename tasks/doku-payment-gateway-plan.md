@@ -49,7 +49,7 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 | `DOKU_QRIS_TERMINAL_ID` | Terminal ID QRIS |
 | `DOKU_QRIS_POSTAL_CODE` | Postal code untuk request QRIS |
 | `DOKU_VA_BANKS` | Allowlist internal bank VA: bca,bri,mandiri,bsi |
-| `DOKU_VA_MERCHANT_BINS` | Mapping Merchant BIN SNAP DGPC (digit terakhir adalah Prefix Customer No): `bca=190089,bri=139256,mandiri=861880,bsi=202020` |
+| `DOKU_VA_MERCHANT_BINS` | Mapping Merchant BIN SNAP DGPC per bank: BCA/BRI/Mandiri memakai digit terakhir sebagai prefix; BSI `202020` dipetakan khusus ke Partner Service ID `2020` + prefix `20`. |
 
 DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint pada scope Direct API SNAP yang menggunakannya. DOKU Public Key/notification verification key juga belum dipakai sampai format signature notifikasi merchant diverifikasi. Merchant Public Key adalah pasangan publik dari private key merchant; private key tidak boleh dikirim ke DOKU atau disimpan di Git.
 
