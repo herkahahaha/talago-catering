@@ -23,7 +23,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Unit contract tests VA DGPC empat bank, BIN padding, channel mapping, serta response normalization.
 - [x] Signature tests memakai fixed HMAC-SHA512 vector dan RSA-SHA256 key pair verification.
 - [x] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi (`checkout-webhook.test.ts`, `payment-lifecycle.test.ts`).
-- [ ] Sandbox suite opt-in dan terpisah dari default test command.
+- [x] Sandbox suite opt-in dan terpisah dari default test command (`pnpm --filter @catering/core test:sandbox`).
 
 ## Task 3 — DOKU client dan charge creation
 
@@ -33,10 +33,10 @@ Branch: `feat/doku-payment-gateway`
 - [x] Implementasikan VA DGPC per bank dengan shared SNAP signing/transport; capability tetap disabled sampai webhook siap.
 - [x] Tambahkan credential DOKU ke env file staging/production yang sudah ada tanpa membuat file credential terpisah.
 - [x] Tambahkan timeout transport (15 detik default, configurable untuk test), correlation ID via `X-EXTERNAL-ID`, dan error mapping dengan metadata provider yang disanitasi.
-- [ ] Verifikasi dukungan idempotency/inquiry DOKU untuk menangani timeout dengan outcome tidak diketahui; jangan retry create-charge secara otomatis sebelum kontraknya jelas.
+- [ ] Selesaikan recovery outcome tidak diketahui. QRIS Query API sudah diimplementasikan untuk transaksi yang memiliki provider reference; timeout sebelum reference diterima tetap memerlukan prosedur manual/merchant support. VA inquiry dan idempotency provider belum terverifikasi; jangan retry create-charge otomatis.
 
 Catatan verifikasi kontrak:
-- QRIS Query tersedia di `/snap-adapter/b2b/v1.0/qr/qr-mpm-query`, tetapi membutuhkan `originalReferenceNo` dari response create; belum cukup untuk memulihkan timeout sebelum reference diterima.
+- QRIS Query tersedia dan adapter inquiry sudah diimplementasikan di `DokuPaymentGateway.inquireCharge()` untuk QRIS yang sudah memiliki provider reference. Query membutuhkan `originalReferenceNo`; bila create timeout sebelum reference diterima, status tetap unresolved dan tidak boleh auto-retry.
 - VA Check Status terdokumentasi di `/v1.0/transfer-va/status`, tetapi kompatibilitas dengan DGPC v1.1 dan keempat bank merchant belum dikonfirmasi.
 - Belum ada jaminan idempotency provider yang terverifikasi. Tetap non-idempotent dan jangan retry create otomatis.
 - [x] Simpan hanya provider response yang sudah disanitasi; adapter hanya memetakan field yang diperlukan dan tidak menyimpan raw response.
@@ -46,7 +46,7 @@ Catatan verifikasi kontrak:
 - [x] Verifikasi signature notification SNAP DGPC VA v1.1 memakai body JSON yang di-minify sesuai kontrak DOKU, header asli, access token, method, dan request path aktual.
 - [x] Normalisasi callback VA (event ID dari `X-EXTERNAL-ID`, gateway reference dari `virtualAccountNo`, amount dari `paidAmount`) ke kontrak domain; gunakan pipeline dedupe, amount matching, audit, dan state transition yang sudah ada.
 - [x] Uji signature invalid, duplicate, unknown status/reference, dan callback terlambat melalui adapter unit tests serta application lifecycle tests dengan Mock Gateway.
-- [ ] Konfirmasi dan implementasikan notifikasi/rekonsiliasi QRIS. Kontrak callback QRIS belum terverifikasi; jangan aktifkan capability DOKU secara global sebelum ini selesai.
+- [ ] Konfirmasi callback QRIS atau implementasikan proses reconciliation terjadwal/admin menggunakan QRIS Query. Query adapter sudah tersedia, tetapi belum dihubungkan ke state transition aplikasi; jangan aktifkan capability DOKU secara global sebelum seluruh channel memiliki lifecycle terverifikasi.
 
 Catatan implementasi VA:
 - Endpoint merchant mengikuti URL yang dikonfigurasi di DOKU Dashboard. Signature memakai exact request path yang diterima API, bukan path endpoint API DOKU.
@@ -55,7 +55,7 @@ Catatan implementasi VA:
 
 ## Task 5 — Sandbox QA
 
-- [ ] Uji QRIS dan VA BCA/BRI/Mandiri/BSI dari create sampai settlement/callback.
+- [ ] Jalankan opt-in sandbox suite untuk QRIS create + inquiry dan VA BCA/BRI/Mandiri/BSI create (`pnpm --filter @catering/core test:sandbox`); settlement/callback tetap perlu diuji manual di dashboard sandbox.
 - [ ] Uji expiry, callback duplicate/late, amount mismatch, dan provider timeout.
 
 ## Task 6 — Release readiness
