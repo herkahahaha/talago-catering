@@ -69,8 +69,8 @@ describe('DOKU VA DGPC request contract', () => {
     ['bri', 'VIRTUAL_ACCOUNT_BRI'],
     ['mandiri', 'VIRTUAL_ACCOUNT_BANK_MANDIRI'],
     ['bsi', 'VIRTUAL_ACCOUNT_BSI'],
-  ] as const)('builds a closed-amount %s request using its DGPC BIN', (bank, channel) => {
-    const vaInput: ChargeInput = { ...input, method: 'va', channel, orderNo: 'ORD-VA-123' };
+  ] as const)('builds a closed-amount %s request using its DGPC BIN', (bank, dokuChannel) => {
+    const vaInput: ChargeInput = { ...input, method: 'va', channel: bank, orderNo: 'ORD-VA-123' };
     const request = buildDokuVaRequest(vaInput, config);
     expect(request.partnerServiceId).toBe('  ' + config.vaPartnerServiceIds[bank]);
     expect(request.customerNo).toBe('0');
