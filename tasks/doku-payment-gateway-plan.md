@@ -70,7 +70,7 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [x] Implementasikan endpoint-specific request signing/headers untuk QRIS SNAP dan VA DGPC v1.1; adapter tests memakai HTTP fixtures.
 - [x] Implementasikan VA DGPC per bank; capability tetap nonaktif sampai webhook verification/lifecycle dan sandbox diverifikasi.
 - [x] Terapkan timeout transport (15 detik default, injectable), correlation ID (`X-EXTERNAL-ID`), error mapping aman, dan sanitasi error; credential/body mentah tidak dimasukkan ke error aplikasi.
-- [ ] Selesaikan recovery outcome tidak diketahui. QRIS Query sudah tersedia untuk transaksi dengan provider reference, tetapi timeout sebelum reference diterima tetap belum dapat dipulihkan otomatis; VA inquiry dan idempotency provider belum terverifikasi.
+- [ ] Selesaikan recovery outcome tidak diketahui untuk VA dan QRIS yang tidak ditemukan. DOKU create timeout/ambiguous response sekarang dikarantina tanpa retry; QRIS Query + admin reconciliation tersedia untuk memeriksa partner reference. `not_found` tetap memerlukan konfirmasi manual DOKU.
 
 ## Phase 3 — Webhook dan lifecycle
 
@@ -79,7 +79,7 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [x] Normalisasi VA payment notification menjadi event domain-neutral; gunakan pipeline existing untuk dedupe, amount/reference matching, audit, dan state transition.
 - [ ] Konfirmasi format notifikasi QRIS atau gunakan QRIS Query melalui proses reconciliation admin/terjadwal. Query adapter tersedia, tetapi belum dihubungkan ke state transition aplikasi.
 - [x] Implementasikan QRIS Query adapter bertanda tangan untuk transaksi yang memiliki provider reference, termasuk validasi identitas transaksi, amount, paidTime, dan status SNAP 00–07.
-- [ ] Implementasikan alur reconciliation aplikasi yang mengubah hasil inquiry terverifikasi menjadi lifecycle state transition.
+- [x] Implementasikan alur admin reconciliation QRIS yang memetakan status settled/failed ke pipeline lifecycle webhook existing; status pending/refunded tidak mengubah order dan not_found tetap dikarantina.
 - [ ] Konfirmasi VA inquiry DGPC v1.1 dan kompatibilitasnya untuk keempat bank merchant sebelum implementasi.
 
 ## Phase 4 — Sandbox QA
@@ -119,3 +119,13 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - Status settled wajib membawa amount IDR yang sama dengan nominal payment dan `paidTime` valid.
 - Inquiry QRIS belum memulihkan create timeout ketika provider reference tidak pernah diterima. Status `not_found` tidak boleh ditafsirkan sebagai izin retry otomatis.
 - VA inquiry belum diaktifkan karena kompatibilitas endpoint Check Status yang dipublikasikan belum dikonfirmasi terhadap merchant DGPC v1.1.
+
+
+### Unknown create outcome handling
+
+- Network timeout, transport failure, HTTP 409/5xx, dan malformed successful response ditandai sebagai outcome tidak diketahui pada adapter DOKU.
+- Payment tetap pending dan outbox berpindah ke status `unknown`; worker/replay tidak akan mengirim create request kedua.
+- Attempt dengan outbox `unknown` tidak boleh ditutup atau diganti metode sampai status provider direkonsiliasi.
+- Admin-only endpoint: `POST /admin/payments/:id/reconcile`. Untuk QRIS, query menggunakan provider reference jika sudah ada atau partner reference sebagai kandidat jika create response timeout.
+- Hasil QRIS settled/failed melewati state transition, late-payment, duplicate-payment, dan audit pipeline yang sama dengan webhook. Pending/refunded hanya dicatat; not_found tidak membolehkan retry.
+- VA unknown outcome tetap memerlukan inquiry resmi yang cocok dengan merchant DGPC v1.1 atau pemeriksaan manual.
