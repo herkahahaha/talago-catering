@@ -14,7 +14,7 @@ import type { PaymentMethod, PaymentStatus } from '@catering/contracts';
 export const PAYMENT_CHARGE_STATES = ['pending', 'created', 'failed'] as const;
 export type PaymentChargeState = (typeof PAYMENT_CHARGE_STATES)[number];
 
-export const PAYMENT_CHARGE_OUTBOX_STATUSES = ['pending', 'dispatching', 'dispatched', 'failed'] as const;
+export const PAYMENT_CHARGE_OUTBOX_STATUSES = ['pending', 'dispatching', 'dispatched', 'unknown', 'failed'] as const;
 export type PaymentChargeOutboxStatus = (typeof PAYMENT_CHARGE_OUTBOX_STATUSES)[number];
 
 export const payments = pgTable(
