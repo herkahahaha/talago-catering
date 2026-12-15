@@ -464,12 +464,6 @@ export async function createPaymentForOrder(
   if (options.vaBank && (options.method ?? 'va') !== 'va') {
     throw new AppError('VALIDATION_ERROR', 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.');
   }
-  if (paymentGateway.name === 'doku' && (options.method ?? 'qris') === 'va') {
-    const allowedBanks = getEnv().DOKU_VA_BANKS.split(',').map((bank) => bank.trim().toLowerCase());
-    if (!options.vaBank) throw new AppError('VALIDATION_ERROR', 'Pilih bank untuk pembayaran Virtual Account.');
-    if (!allowedBanks.includes(options.vaBank)) throw new AppError('VALIDATION_ERROR', 'Bank VA tidak tersedia pada konfigurasi merchant.');
-  }
-
   const prepared = await exec.transaction(async (tx) => {
     // Kunci order agar regenerate bersamaan tidak membuat dua tagihan aktif.
     await tx.execute(sql`SELECT id FROM orders WHERE id = ${order.id} FOR UPDATE`);
@@ -520,6 +514,12 @@ export async function createPaymentForOrder(
       await closePendingAttempt(tx, paymentGateway, active, 'payment_method_or_channel_changed', {
         requireProviderCancel: true,
       });
+    }
+
+    if (paymentGateway.name === 'doku' && method === 'va') {
+      const allowedBanks = getEnv().DOKU_VA_BANKS.split(',').map((bank) => bank.trim().toLowerCase());
+      if (!options.vaBank) throw new AppError('VALIDATION_ERROR', 'Pilih bank untuk pembayaran Virtual Account.');
+      if (!allowedBanks.includes(options.vaBank)) throw new AppError('VALIDATION_ERROR', 'Bank VA tidak tersedia pada konfigurasi merchant.');
     }
 
     const expiresAt = order.holdExpiresAt ?? new Date(now + 10 * 60_000);

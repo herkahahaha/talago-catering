@@ -114,6 +114,9 @@ export const createOrderSchema = z.object({
   captchaToken: z.string().min(10).max(200),
   notes: z.string().trim().max(500).optional(),
   consent: z.literal(true),
+}).refine((value) => !value.vaBank || value.paymentMethod === 'va', {
+  message: 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.',
+  path: ['vaBank'],
 });
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
