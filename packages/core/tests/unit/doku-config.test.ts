@@ -12,8 +12,8 @@ const dokuEnvKeys = [
   'DOKU_QRIS_TERMINAL_ID',
   'DOKU_QRIS_POSTAL_CODE',
   'DOKU_VA_BANKS',
-  'DOKU_VA_PARTNER_SERVICE_IDS',
-  'DOKU_VA_PARTNER_SERVICE_IDS',
+  'DOKU_VA_MERCHANT_BINS',
+  'DOKU_VA_MERCHANT_BINS',
 ] as const;
 
 const originalEnv = new Map(dokuEnvKeys.map((key) => [key, process.env[key]]));
@@ -24,8 +24,8 @@ function setBaseDokuEnv(): void {
   process.env.DOKU_CLIENT_SECRET = 'client-secret';
   process.env.DOKU_MERCHANT_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\\nfixture\\n-----END PRIVATE KEY-----';
   process.env.DOKU_VA_BANKS = 'bca,bri,mandiri,bsi';
-  process.env.DOKU_VA_PARTNER_SERVICE_IDS = 'bca=190089,bri=139256,mandiri=861880,bsi=202020';
-  process.env.DOKU_VA_PARTNER_SERVICE_IDS = 'bca=190089,bri=139256,mandiri=861880,bsi=202020';
+  process.env.DOKU_VA_MERCHANT_BINS = 'bca=190089,bri=139256,mandiri=861880,bsi=202020';
+  process.env.DOKU_VA_MERCHANT_BINS = 'bca=190089,bri=139256,mandiri=861880,bsi=202020';
 }
 
 describe('DOKU configuration', () => {
