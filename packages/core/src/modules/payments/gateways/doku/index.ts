@@ -104,6 +104,7 @@ export class DokuPaymentGateway implements PaymentGateway {
               requestId: error.requestId,
               providerStatus: error.status,
               ...(error.providerCode ? { providerCode: error.providerCode } : {}),
+              ...(error.providerMessage ? { providerMessage: error.providerMessage } : {}),
               outcomeUnknown: requestSubmitted && (
                 error.status === 0 ||
                 error.status === 409 ||
@@ -180,6 +181,7 @@ export class DokuPaymentGateway implements PaymentGateway {
             requestId: error.requestId,
             providerStatus: error.status,
             ...(error.providerCode ? { providerCode: error.providerCode } : {}),
+            ...(error.providerMessage ? { providerMessage: error.providerMessage } : {}),
           },
         });
       }
