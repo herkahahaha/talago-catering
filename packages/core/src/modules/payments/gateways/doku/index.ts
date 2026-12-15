@@ -13,6 +13,11 @@ import { createTransactionSignature, serializeDokuRequestBody } from './signatur
 import { normalizeDokuVaPaymentNotification, verifyDokuVaNotificationSignature } from './notification';
 import { DokuTokenProvider } from './token';
 
+function createDokuTimestamp(date: Date): string {
+  if (!Number.isFinite(date.getTime())) throw new RangeError('Timestamp DOKU tidak valid.');
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 export interface DokuPaymentGatewayOptions {
   config?: DokuConfig;
   fetchImplementation?: typeof fetch;
@@ -54,7 +59,7 @@ export class DokuPaymentGateway implements PaymentGateway {
     try {
       const endpoint = input.method === 'qris' ? DOKU_QRIS_CREATE_ENDPOINT : DOKU_VA_CREATE_ENDPOINT;
       const request = input.method === 'qris' ? buildDokuQrisRequest(input, this.config) : buildDokuVaRequest(input, this.config);
-      const timestamp = this.now().toISOString();
+      const timestamp = createDokuTimestamp(this.now());
       const accessToken = await this.tokenProvider.getAccessToken();
       const body = serializeDokuRequestBody(request);
       const signature = createTransactionSignature({
@@ -139,7 +144,7 @@ export class DokuPaymentGateway implements PaymentGateway {
         partnerReferenceNo: input.partnerReferenceNo,
         merchantId: this.config.qris.merchantId,
       });
-      const timestamp = this.now().toISOString();
+      const timestamp = createDokuTimestamp(this.now());
       const accessToken = await this.tokenProvider.getAccessToken();
       const body = serializeDokuRequestBody(request);
       const signature = createTransactionSignature({
