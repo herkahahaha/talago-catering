@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DokuHttpClient, DokuHttpError } from '../../../src/modules/payments/gateways/doku/client';
+import { DokuHttpClient, DokuHttpError } from '../../src/modules/payments/gateways/doku/client';
 
 describe('DokuHttpClient', () => {
   it('sends requests through the injected fetch implementation', async () => {

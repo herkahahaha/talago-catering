@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { getEnv } from '../../../../env';
 
-const dokuBankSchema = z.enum(['bca', 'bri', 'mandiri', 'bsi']);
+const DOKU_SUPPORTED_VA_BANKS = ['bca', 'bri', 'mandiri', 'bsi'] as const;
+const dokuBankSchema = z.enum(DOKU_SUPPORTED_VA_BANKS);
 
 const dokuConfigSchema = z.object({
   apiBaseUrl: z.string().url(),
@@ -47,6 +48,11 @@ export function getDokuConfig(): DokuConfig {
   }
 
   const vaBanks = env.DOKU_VA_BANKS.split(',').map((bank) => bank.trim().toLowerCase()).filter(Boolean);
+  const unsupportedBanks = vaBanks.filter((bank) => !DOKU_SUPPORTED_VA_BANKS.includes(bank as (typeof DOKU_SUPPORTED_VA_BANKS)[number]));
+  if (unsupportedBanks.length > 0) {
+    throw new Error(`Bank VA DOKU tidak didukung: ${unsupportedBanks.join(', ')}. Pilihan: ${DOKU_SUPPORTED_VA_BANKS.join(', ')}.`);
+  }
+
   const parsed = dokuConfigSchema.safeParse({
     apiBaseUrl: env.DOKU_API_BASE_URL,
     tokenUrl: env.DOKU_TOKEN_URL ?? `${env.DOKU_API_BASE_URL.replace(/\/$/, '')}/authorization/v1/access-token/b2b`,

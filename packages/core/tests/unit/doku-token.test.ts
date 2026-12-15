@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { DokuHttpClient } from '../../../src/modules/payments/gateways/doku/client';
-import { DokuTokenProvider } from '../../../src/modules/payments/gateways/doku/token';
+import { DokuHttpClient } from '../../src/modules/payments/gateways/doku/client';
+import { DokuTokenProvider } from '../../src/modules/payments/gateways/doku/token';
 
 function createKeyPair(): { privateKey: string; publicKey: string } {
   const pair = generateKeyPairSync('rsa', {

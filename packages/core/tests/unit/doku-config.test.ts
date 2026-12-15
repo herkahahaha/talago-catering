@@ -82,6 +82,6 @@ describe('DOKU configuration', () => {
     process.env.DOKU_VA_BANKS = 'bca,unknown-bank';
     resetEnvCache();
 
-    expect(() => getDokuConfig()).toThrow('Invalid input');
+    expect(() => getDokuConfig()).toThrow('Bank VA DOKU tidak didukung: unknown-bank');
   });
 });

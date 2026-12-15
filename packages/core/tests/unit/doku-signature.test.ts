@@ -5,7 +5,7 @@ import {
   createTransactionSignature,
   safeCompareSignature,
   serializeDokuRequestBody,
-} from '../../../src/modules/payments/gateways/doku/signature';
+} from '../../src/modules/payments/gateways/doku/signature';
 
 describe('DOKU SNAP signatures', () => {
   it('creates an RSA-SHA256 B2B token signature verifiable by the merchant public key', () => {
