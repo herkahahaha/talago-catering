@@ -47,6 +47,7 @@ export default function CheckoutFlow(props: Props) {
   const [district, setDistrict] = createSignal('Sintang Kota');
   const [windowId, setWindowId] = createSignal('');
   const [method, setMethod] = createSignal<'qris' | 'va'>('qris');
+  const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bca');
   const [notes, setNotes] = createSignal('');
   const [consent, setConsent] = createSignal(false);
   const [challenge, setChallenge] = createSignal<Challenge | null>(null);
@@ -181,6 +182,7 @@ export default function CheckoutFlow(props: Props) {
             recipientPhone: phone().trim(),
           },
           paymentMethod: method(),
+          ...(method() === 'va' ? { vaBank: vaBank() } : {}),
           captchaToken: `${activeChallenge.challengeId}.${captchaAnswer().trim()}`,
           ...(notes().trim() ? { notes: notes().trim() } : {}),
           consent: true,
@@ -371,6 +373,22 @@ export default function CheckoutFlow(props: Props) {
                     </span>
                   </label>
                 </div>
+                <Show when={method() === 'va'}>
+                  <div class="field" style="margin-top: 0.8rem">
+                    <label for="va-bank">Pilih bank Virtual Account</label>
+                    <select
+                      id="va-bank"
+                      class="select"
+                      value={vaBank()}
+                      onChange={(event) => setVaBank(event.currentTarget.value as 'bca' | 'bri' | 'mandiri' | 'bsi')}
+                    >
+                      <option value="bca">BCA</option>
+                      <option value="bri">BRI</option>
+                      <option value="mandiri">Mandiri</option>
+                      <option value="bsi">BSI</option>
+                    </select>
+                  </div>
+                </Show>
                 <p class="tiny" style="margin-top: 0.8rem">
                   Slot ditahan 10 menit sampai pembayaran diterima; setelah itu otomatis dilepas.
                 </p>
