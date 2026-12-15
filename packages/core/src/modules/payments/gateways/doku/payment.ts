@@ -55,11 +55,16 @@ export function normalizeDokuQrisResponse(
     throw new Error('Response QRIS DOKU tidak memiliki reference atau QR content.');
   }
 
+  const expiresAt = response.validityPeriod ? new Date(response.validityPeriod) : input.expiresAt;
+  if (!Number.isFinite(expiresAt.getTime())) {
+    throw new Error('Response QRIS DOKU memiliki validityPeriod yang tidak valid.');
+  }
+
   return {
     gatewayRef: response.referenceNo,
     reference: response.qrContent,
     instructions: 'Pindai kode QRIS melalui aplikasi bank atau dompet digital yang mendukung QRIS.',
-    expiresAt: response.validityPeriod ? new Date(response.validityPeriod) : input.expiresAt,
+    expiresAt,
     payload: {
       qrPayload: response.qrContent,
       ...(response.terminalId ? { terminalId: response.terminalId } : {}),
