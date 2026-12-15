@@ -93,7 +93,7 @@ describe('DOKU QRIS adapter transport', () => {
 
     const charge = await gateway.createCharge(input);
 
-    expect(gateway.capabilities.methods).toEqual(['qris']);
+    expect(gateway.capabilities.methods).toEqual([]);
     expect(charge.gatewayRef).toBe('DOKU-QRIS-REF');
     expect(calls).toHaveLength(2);
     expect(calls[1]?.url).toBe('https://api-sandbox.doku.com/snap-adapter/b2b/v1.0/qr/qr-mpm-generate');

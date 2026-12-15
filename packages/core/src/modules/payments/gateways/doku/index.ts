@@ -35,7 +35,8 @@ export class DokuPaymentGateway implements PaymentGateway {
     this.createExternalId =
       options.createExternalId ?? (() => `${Date.now()}${randomInt(100_000, 999_999)}`);
     this.capabilities = {
-      methods: this.config.qris ? ['qris'] : [],
+      // Do not expose a live method until its notification verification and lifecycle are implemented.
+      methods: [],
       supportsRefund: false,
       supportsInquiry: false,
       supportsWebhook: false,

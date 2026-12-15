@@ -67,7 +67,7 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [x] Implementasikan SNAP transaction HMAC-SHA512 signing primitive dan deterministic signature test vector.
 - [x] Sediakan injectable HTTP transport dengan timeout dan error sanitization.
 - [x] Implementasikan endpoint-specific request signing/headers untuk QRIS SNAP; VA masih menunggu provisioning BIN dan adapter bank.
-- [ ] Implementasikan VA DGPC per bank. QRIS request builder, response normalization, dan adapter sudah tersedia; sandbox belum diverifikasi.
+- [ ] Implementasikan VA DGPC per bank. QRIS request builder, response normalization, dan adapter sudah tersedia; capability tetap nonaktif sampai webhook verification/lifecycle siap dan sandbox diverifikasi.
 - [ ] Tambahkan timeout, request ID, error mapping, dan sanitasi log.
 - [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda.
 
