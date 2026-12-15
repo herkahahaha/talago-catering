@@ -481,10 +481,14 @@ export interface WebhookResult {
 
 export async function handlePaymentWebhook(
   exec: Database,
-  input: { rawBody: string; signature: string | null },
+  input: {
+    rawBody: string;
+    signature: string | null;
+    context?: import('../payments/gateways/types').WebhookRequestContext;
+  },
 ): Promise<WebhookResult> {
   const gateway = getPaymentGateway();
-  if (!gateway.verifyWebhook(input.rawBody, input.signature)) {
+  if (!gateway.verifyWebhook(input.rawBody, input.signature, input.context)) {
     await recordAudit(exec, {
       actor: { type: 'system', label: 'webhook' },
       entity: 'payment_webhook',
@@ -497,9 +501,11 @@ export async function handlePaymentWebhook(
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(input.rawBody);
+    parsed = gateway.normalizeWebhook
+      ? gateway.normalizeWebhook(input.rawBody, input.signature, input.context)
+      : JSON.parse(input.rawBody);
   } catch {
-    throw new AppError('VALIDATION_ERROR', 'Body webhook bukan JSON valid.');
+    throw new AppError('VALIDATION_ERROR', 'Payload webhook tidak sesuai kontrak.');
   }
 
   const parsedBody = webhookPaymentSchema.safeParse(parsed);
