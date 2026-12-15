@@ -4,6 +4,7 @@ import type { ChargeInput, ChargeResult } from '../types';
 
 export const DOKU_QRIS_CREATE_ENDPOINT = '/snap-adapter/b2b/v1.0/qr/qr-mpm-generate';
 export const DOKU_VA_CREATE_ENDPOINT = '/virtual-accounts/bi-snap-va/v1.1/transfer-va/create-va';
+export const DOKU_QRIS_INQUIRY_ENDPOINT = '/snap-adapter/b2b/v1.0/qr/qr-mpm-query';
 
 const DOKU_VA_CHANNELS: Record<VirtualAccountBank, string> = {
   bca: 'VIRTUAL_ACCOUNT_BCA',
@@ -24,6 +25,30 @@ export interface DokuQrisResponse {
   responseCode?: string; responseMessage?: string; referenceNo?: string;
   partnerReferenceNo?: string; qrContent?: string; validityPeriod?: string; terminalId?: string;
 }
+export interface DokuQrisInquiryRequest {
+  originalReferenceNo: string;
+  originalPartnerReferenceNo: string;
+  serviceCode: '47';
+  merchantId: string;
+}
+export interface DokuQrisInquiryResponse {
+  responseCode?: string;
+  responseMessage?: string;
+  originalReferenceNo?: string;
+  originalPartnerReferenceNo?: string;
+  serviceCode?: string;
+  latestTransactionStatus?: string;
+  transactionStatusDesc?: string;
+  paidTime?: string;
+  amount?: { value?: string | number; currency?: string };
+}
+export type DokuQrisInquiryStatus =
+  | 'settled'
+  | 'pending'
+  | 'refunded'
+  | 'cancelled'
+  | 'failed'
+  | 'not_found';
 export interface DokuVaRequestBody {
   partnerServiceId: string; customerNo: string; virtualAccountNo: string;
   virtualAccountName: string; trxId: string;
@@ -82,6 +107,95 @@ export function buildDokuVaRequest(input: ChargeInput, config: DokuConfig): Doku
   };
 }
 
+export function buildDokuQrisInquiryRequest(input: {
+  gatewayRef: string;
+  partnerReferenceNo: string;
+  merchantId: string;
+}): DokuQrisInquiryRequest {
+  if (!input.gatewayRef.trim() || input.gatewayRef.length > 64) {
+    throw new Error('Reference QRIS DOKU tidak valid untuk inquiry.');
+  }
+  if (!input.partnerReferenceNo.trim() || input.partnerReferenceNo.length > 64) {
+    throw new Error('Partner reference QRIS DOKU tidak valid untuk inquiry.');
+  }
+  if (!input.merchantId.trim() || input.merchantId.length > 64) {
+    throw new Error('Merchant ID QRIS DOKU tidak valid untuk inquiry.');
+  }
+  return {
+    originalReferenceNo: input.gatewayRef,
+    originalPartnerReferenceNo: input.partnerReferenceNo,
+    serviceCode: '47',
+    merchantId: input.merchantId,
+  };
+}
+
+export function normalizeDokuQrisInquiryResponse(
+  response: DokuQrisInquiryResponse,
+  expected: { gatewayRef: string; partnerReferenceNo: string; expectedAmount: number },
+): {
+  status: DokuQrisInquiryStatus;
+  amount?: number;
+  paidAt?: string;
+} {
+  if (!response.responseCode?.startsWith('200')) {
+    throw new Error('DOKU menolak inquiry status QRIS.');
+  }
+  if (
+    response.originalReferenceNo !== expected.gatewayRef ||
+    response.originalPartnerReferenceNo !== expected.partnerReferenceNo ||
+    response.serviceCode !== '47'
+  ) {
+    throw new Error('Identitas transaksi pada response inquiry QRIS tidak cocok.');
+  }
+
+  const statusMap: Record<string, DokuQrisInquiryStatus> = {
+    '00': 'settled',
+    '01': 'pending',
+    '02': 'pending',
+    '03': 'pending',
+    '04': 'refunded',
+    '05': 'cancelled',
+    '06': 'failed',
+    '07': 'not_found',
+  };
+  const status = response.latestTransactionStatus
+    ? statusMap[response.latestTransactionStatus]
+    : undefined;
+  if (!status) throw new Error('Status inquiry QRIS DOKU tidak dikenal.');
+
+  let amount: number | undefined;
+  if (response.amount) {
+    if (
+      response.amount.currency !== 'IDR' ||
+      (typeof response.amount.value !== 'string' && typeof response.amount.value !== 'number')
+    ) {
+      throw new Error('Nominal inquiry QRIS DOKU tidak valid.');
+    }
+    const parsedAmount = Number(response.amount.value);
+    if (!Number.isSafeInteger(parsedAmount) || parsedAmount < 0) {
+      throw new Error('Nominal inquiry QRIS DOKU di luar batas.');
+    }
+    amount = parsedAmount;
+    if (status === 'settled' && amount !== expected.expectedAmount) {
+      throw new Error('Nominal inquiry QRIS DOKU tidak cocok dengan payment.');
+    }
+  } else if (status === 'settled') {
+    throw new Error('Inquiry QRIS berstatus sukses tanpa nominal transaksi.');
+  }
+
+  let paidAt: string | undefined;
+  if (response.paidTime) {
+    if (!Number.isFinite(Date.parse(response.paidTime))) {
+      throw new Error('Waktu pembayaran inquiry QRIS DOKU tidak valid.');
+    }
+    paidAt = new Date(response.paidTime).toISOString();
+  }
+  if (status === 'settled' && !paidAt) {
+    throw new Error('Inquiry QRIS berstatus sukses tanpa paidTime.');
+  }
+  return { status, ...(amount !== undefined ? { amount } : {}), ...(paidAt ? { paidAt } : {}) };
+}
+
 export function normalizeDokuQrisResponse(response: DokuQrisResponse, input: ChargeInput): ChargeResult {
   if (!response.responseCode?.startsWith('200')) throw new Error('DOKU menolak pembuatan tagihan QRIS.');
   if (!response.referenceNo?.trim() || !response.qrContent?.trim()) throw new Error('Response QRIS DOKU tidak memiliki reference atau QR content.');
@@ -90,7 +204,12 @@ export function normalizeDokuQrisResponse(response: DokuQrisResponse, input: Cha
   return {
     gatewayRef: response.referenceNo, reference: response.qrContent,
     instructions: 'Pindai kode QRIS melalui aplikasi bank atau dompet digital yang mendukung QRIS.',
-    expiresAt, payload: { qrPayload: response.qrContent, ...(response.terminalId ? { terminalId: response.terminalId } : {}), provider: 'doku' },
+    expiresAt, payload: {
+      qrPayload: response.qrContent,
+      ...(response.partnerReferenceNo ? { partnerReferenceNo: response.partnerReferenceNo } : {}),
+      ...(response.terminalId ? { terminalId: response.terminalId } : {}),
+      provider: 'doku',
+    },
   };
 }
 
