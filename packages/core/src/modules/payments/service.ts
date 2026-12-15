@@ -5,7 +5,7 @@ import { paymentChargeOutbox, payments, webhookEvents } from './schema';
 import type { Executor } from '../../db/client';
 import { AppError, randomToken } from '../../lib/ids';
 import { getEnv } from '../../env';
-import type { PaymentGateway } from './gateways/types';
+import type { PaymentGateway, PaymentInquiryInput, PaymentInquiryResult } from './gateways/types';
 import { MockPaymentGateway } from './gateways/mock';
 import { XenditPaymentGateway } from './gateways/xendit';
 import { MidtransPaymentGateway } from './gateways/midtrans';
@@ -104,6 +104,106 @@ export async function getLatestPaymentForOrder(exec: Executor, orderId: string):
 export async function getPaymentById(exec: Executor, paymentId: string): Promise<PaymentRow | null> {
   const [row] = await exec.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
   return row ?? null;
+}
+
+export interface PaymentInquiryExecution {
+  payment: PaymentRow;
+  gatewayRef: string;
+  partnerReferenceNo: string;
+  result: PaymentInquiryResult;
+}
+
+/**
+ * Query provider status without mutating application payment/order state.
+ * An unknown create outcome is queryable only after its outbox is quarantined.
+ */
+export async function inquirePaymentCharge(
+  exec: Executor,
+  paymentId: string,
+): Promise<PaymentInquiryExecution> {
+  const payment = await getPaymentById(exec, paymentId);
+  if (!payment) throw new AppError('NOT_FOUND', 'Payment tidak ditemukan.');
+  if (payment.method !== 'qris') {
+    throw new AppError('INVALID_STATE', 'Inquiry otomatis saat ini hanya tersedia untuk QRIS DOKU.');
+  }
+  if (payment.status !== 'pending' || payment.chargeState === 'failed') {
+    throw new AppError('INVALID_STATE', 'Hanya payment pending yang dapat direkonsiliasi.');
+  }
+
+  if (payment.chargeState === 'pending') {
+    const [outbox] = await exec
+      .select({ status: paymentChargeOutbox.status })
+      .from(paymentChargeOutbox)
+      .where(eq(paymentChargeOutbox.paymentId, paymentId))
+      .limit(1);
+    if (outbox?.status !== 'unknown') {
+      throw new AppError('INVALID_STATE', 'Charge masih diproses atau belum ditandai memiliki outcome tidak diketahui.');
+    }
+  }
+
+  const payloadPartnerReference = payment.payload?.partnerReferenceNo;
+  const partnerReferenceNo =
+    typeof payloadPartnerReference === 'string'
+      ? payloadPartnerReference
+      : payment.chargeIdempotencyKey;
+  if (!partnerReferenceNo) {
+    throw new AppError('INVALID_STATE', 'Partner reference QRIS tidak tersedia untuk inquiry.');
+  }
+
+  const gatewayRef = payment.chargeState === 'created' ? payment.gatewayRef : partnerReferenceNo;
+  const paymentGateway = getPaymentGateway();
+  if (paymentGateway.name !== 'doku' || !paymentGateway.inquireCharge) {
+    throw new AppError('INVALID_STATE', 'Gateway aktif tidak menyediakan inquiry QRIS.');
+  }
+
+  const inquiryInput: PaymentInquiryInput = {
+    method: payment.method,
+    gatewayRef,
+    partnerReferenceNo,
+    expectedAmount: payment.amount,
+  };
+  const result = await paymentGateway.inquireCharge(inquiryInput);
+  return { payment, gatewayRef, partnerReferenceNo, result };
+}
+
+/** Persist the provider reference only after an inquiry confirms that the transaction exists. */
+export async function markPaymentChargeReconciled(
+  exec: Executor,
+  paymentId: string,
+  gatewayRef: string,
+): Promise<PaymentRow> {
+  const payment = await getPaymentById(exec, paymentId);
+  if (!payment) throw new AppError('NOT_FOUND', 'Payment tidak ditemukan.');
+  if (payment.chargeState === 'created') {
+    if (payment.gatewayRef !== gatewayRef) {
+      throw new AppError('INVALID_STATE', 'Provider reference payment tidak cocok dengan hasil inquiry.');
+    }
+    return payment;
+  }
+  if (payment.chargeState !== 'pending' || payment.status !== 'pending') {
+    throw new AppError('INVALID_STATE', 'Payment tidak lagi dapat direkonsiliasi.');
+  }
+
+  return exec.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(payments)
+      .set({ gatewayRef, chargeState: 'created', updatedAt: new Date() })
+      .where(and(eq(payments.id, paymentId), eq(payments.chargeState, 'pending')))
+      .returning();
+    if (!updated) {
+      const [latest] = await tx.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
+      if (latest?.chargeState === 'created' && latest.gatewayRef === gatewayRef) return latest;
+      throw new AppError('INVALID_STATE', 'Payment berubah saat proses rekonsiliasi.');
+    }
+    await tx
+      .update(paymentChargeOutbox)
+      .set({ status: 'dispatched', lockedAt: null, lastError: null, updatedAt: new Date() })
+      .where(and(
+        eq(paymentChargeOutbox.paymentId, paymentId),
+        inArray(paymentChargeOutbox.status, ['unknown', 'dispatching']),
+      ));
+    return updated;
+  });
 }
 
 export async function getPaymentByGatewayRef(exec: Executor, gatewayRef: string): Promise<PaymentRow | null> {
