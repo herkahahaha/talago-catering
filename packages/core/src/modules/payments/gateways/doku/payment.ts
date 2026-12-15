@@ -78,6 +78,22 @@ export function buildDokuQrisRequest(input: ChargeInput, config: DokuConfig): Do
   };
 }
 
+function formatDokuVaExpiredDate(date: Date): string {
+  if (!Number.isFinite(date.getTime())) throw new RangeError('Waktu kedaluwarsa VA tidak valid.');
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}:${values.second}+07:00`;
+}
+
 export function buildDokuVaRequest(input: ChargeInput, config: DokuConfig): DokuVaRequestBody {
   if (input.method !== 'va' || !input.channel) throw new Error('Request VA DOKU membutuhkan metode va dan bank yang dipilih.');
   if (!config.vaBanks.includes(input.channel)) throw new Error('Bank VA DOKU tidak diaktifkan: ' + input.channel + '.');
@@ -103,7 +119,7 @@ export function buildDokuVaRequest(input: ChargeInput, config: DokuConfig): Doku
     virtualAccountName: input.customerName.trim(), trxId: input.orderNo,
     totalAmount: { value: input.amount.toFixed(2), currency: 'IDR' },
     additionalInfo: { channel: DOKU_VA_CHANNELS[input.channel] },
-    virtualAccountTrxType: 'C', expiredDate: input.expiresAt.toISOString(),
+    virtualAccountTrxType: 'C', expiredDate: formatDokuVaExpiredDate(input.expiresAt),
   };
 }
 
