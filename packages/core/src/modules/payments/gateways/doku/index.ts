@@ -50,6 +50,7 @@ export class DokuPaymentGateway implements PaymentGateway {
   async createCharge(input: ChargeInput): Promise<ChargeResult> {
     if (input.method === 'qris' && !this.config.qris) throw new AppError('PAYMENT_ERROR', 'Konfigurasi QRIS DOKU belum lengkap.');
     if (input.method !== 'qris' && input.method !== 'va') throw new AppError('PAYMENT_ERROR', 'Metode pembayaran DOKU belum didukung.');
+    let requestSubmitted = false;
     try {
       const endpoint = input.method === 'qris' ? DOKU_QRIS_CREATE_ENDPOINT : DOKU_VA_CREATE_ENDPOINT;
       const request = input.method === 'qris' ? buildDokuQrisRequest(input, this.config) : buildDokuVaRequest(input, this.config);
@@ -65,6 +66,7 @@ export class DokuPaymentGateway implements PaymentGateway {
       if (!requestId.trim() || requestId.length > 36) {
         throw new AppError('PAYMENT_ERROR', 'ID korelasi request DOKU tidak valid.');
       }
+      requestSubmitted = true;
       const response = await this.httpClient.request<DokuQrisResponse | DokuVaResponse>(endpoint, {
         method: 'POST',
         headers: {
@@ -89,6 +91,11 @@ export class DokuPaymentGateway implements PaymentGateway {
               requestId: error.requestId,
               providerStatus: error.status,
               ...(error.providerCode ? { providerCode: error.providerCode } : {}),
+              outcomeUnknown:
+                error.status === 0 ||
+                error.status === 409 ||
+                error.status >= 500 ||
+                (error.status >= 200 && error.status < 300),
             },
           },
         );
@@ -96,7 +103,10 @@ export class DokuPaymentGateway implements PaymentGateway {
       throw new AppError(
         'PAYMENT_ERROR',
         'Gateway DOKU gagal membuat tagihan ' + input.method.toUpperCase() + '.',
-        { cause: error },
+        {
+          cause: error,
+          details: { outcomeUnknown: requestSubmitted },
+        },
       );
     }
   }
