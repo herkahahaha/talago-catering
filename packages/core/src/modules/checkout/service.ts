@@ -76,6 +76,7 @@ function requestHashOf(input: CreateOrderInput): string {
       items: input.items,
       delivery: input.delivery,
       paymentMethod: input.paymentMethod,
+      vaBank: input.vaBank ?? null,
       notes: input.notes ?? null,
     }),
   );
@@ -250,7 +251,7 @@ export async function createGuestOrder(
 
   let instructions = null;
   try {
-    const created = await createPaymentForOrder(exec, order, { method: input.paymentMethod });
+    const created = await createPaymentForOrder(exec, order, { method: input.paymentMethod, vaBank: input.vaBank, customerName: input.delivery.recipientName ?? session.customer.name });
     instructions = created.instructions;
   } catch (error) {
     // Order tetap sah; pelanggan bisa membuat ulang tagihan dari halaman status.
@@ -752,7 +753,7 @@ export async function settleMockPayment(exec: Database, gatewayRef: string): Pro
 
 export async function retryOrderPayment(
   exec: Database,
-  input: { orderId: string; token?: string; sessionCustomerId?: string; method?: PaymentMethod },
+  input: { orderId: string; token?: string; sessionCustomerId?: string; method?: PaymentMethod; vaBank?: import('@catering/contracts').VirtualAccountBank },
 ) {
   const order = input.token
     ? await getOrderRowByToken(exec, input.token)
@@ -770,7 +771,12 @@ export async function retryOrderPayment(
     });
   }
 
-  const created = await createPaymentForOrder(exec, order, input.method ? { method: input.method } : {});
+  const customer = await getCustomerById(exec, order.customerId);
+  const created = await createPaymentForOrder(exec, order, {
+    ...(input.method ? { method: input.method } : {}),
+    ...(input.vaBank ? { vaBank: input.vaBank } : {}),
+    customerName: order.recipientName ?? customer?.name ?? '',
+  });
   await recordAudit(exec, {
     actor: { type: 'customer', id: order.customerId, label: 'Pelanggan' },
     entity: 'order',
@@ -844,7 +850,7 @@ export async function createAdminOrder(
   });
 
   if (!hold) {
-    const createdPayment = await createPaymentForOrder(exec, order, { method: 'cash' });
+    const createdPayment = await createPaymentForOrder(exec, order, { method: 'cash', customerName: input.customerName });
     await markPaymentPaid(exec, createdPayment.payment.id, { paidAt: new Date() });
     await recordAudit(exec, {
       actor: { type: 'staff', id: actor.id, label: actor.label },

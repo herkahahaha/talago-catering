@@ -57,6 +57,13 @@
       "when": 1797168866413,
       "tag": "0007_refund_payment_reconciled",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797350400000,
+      "tag": "0008_payment_charge_channel",
+      "breakpoints": true
     }
   ]
 }

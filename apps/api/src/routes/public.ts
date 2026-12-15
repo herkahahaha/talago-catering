@@ -224,6 +224,7 @@ export function publicRoutes(): Hono<AppEnv> {
       ...(token ? { token } : {}),
       ...(session ? { sessionCustomerId: session.customer.id } : {}),
       ...(input.method ? { method: input.method } : {}),
+      ...(input.vaBank ? { vaBank: input.vaBank } : {}),
     });
 
     return ok(c, {

@@ -30,8 +30,8 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [x] Tambahkan DOKU env variables yang opsional saat gateway selain DOKU dipilih.
 - [x] Tambahkan konfigurasi typed dan validasi kondisional melalui `getDokuConfig()`.
 - [x] Sediakan sandbox/production base URL, token URL override, client ID, client secret, merchant private key, QRIS merchant fields, dan VA bank allowlist dalam env file yang sudah ada.
-- [ ] Tambahkan input pemilihan bank VA yang provider-neutral dan validasi server-side.
-- [ ] Pastikan customer name diteruskan ke `ChargeInput` dari data order/customer yang benar.
+- [x] Tambahkan input pemilihan bank VA yang provider-neutral dan validasi server-side; bank pilihan dipersist ke outbox untuk retry.
+- [x] Pastikan customer name diteruskan ke `ChargeInput` dari data order/customer yang benar, termasuk retry dan admin order.
 - [ ] Implementasikan adapter setelah request/response dan webhook contract diverifikasi.
 - [x] Simpan credential DOKU pada env file staging/production yang sama dengan konfigurasi aplikasi; tidak ada env file DOKU terpisah.
 

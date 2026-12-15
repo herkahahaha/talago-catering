@@ -10,8 +10,8 @@ Branch: `feat/doku-payment-gateway`
 - [x] Tambahkan DOKU environment variables opsional saat gateway bukan DOKU.
 - [x] Tambahkan typed config dan validasi kondisional saat DOKU dipilih.
 - [x] Tambahkan contoh konfigurasi sandbox dan production tanpa secret.
-- [ ] Tambahkan input pemilihan bank VA dan validasi allowlist pada checkout.
-- [ ] Pastikan customer name diteruskan ke `ChargeInput`.
+- [x] Tambahkan input pemilihan bank VA dan validasi allowlist pada checkout; simpan channel ke outbox.
+- [x] Pastikan customer name diteruskan ke `ChargeInput`.
 - [ ] Implementasikan adapter DOKU setelah seluruh request/response contract diverifikasi.
 
 ## Task 2 — Automated testing (terpisah dari Mock Gateway)
