@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { AppError } from '../../../../lib/ids';
 import type { PaymentGateway, ChargeInput, ChargeResult } from '../types';
 import { getDokuConfig, type DokuConfig } from './config';
-import { DokuHttpClient } from './client';
+import { DokuHttpClient, DokuHttpError } from './client';
 import {
   buildDokuQrisRequest, buildDokuVaRequest, DOKU_QRIS_CREATE_ENDPOINT, DOKU_VA_CREATE_ENDPOINT,
   normalizeDokuQrisResponse, normalizeDokuVaResponse,
@@ -12,7 +12,11 @@ import { createTransactionSignature, serializeDokuRequestBody } from './signatur
 import { DokuTokenProvider } from './token';
 
 export interface DokuPaymentGatewayOptions {
-  config?: DokuConfig; fetchImplementation?: typeof fetch; now?: () => Date; createExternalId?: () => string;
+  config?: DokuConfig;
+  fetchImplementation?: typeof fetch;
+  timeoutMs?: number;
+  now?: () => Date;
+  createExternalId?: () => string;
 }
 
 export class DokuPaymentGateway implements PaymentGateway {
@@ -29,6 +33,7 @@ export class DokuPaymentGateway implements PaymentGateway {
     this.httpClient = new DokuHttpClient({
       baseUrl: this.config.apiBaseUrl,
       ...(options.fetchImplementation ? { fetchImplementation: options.fetchImplementation } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     });
     this.tokenProvider = new DokuTokenProvider({ config: this.config, httpClient: this.httpClient });
     this.now = options.now ?? (() => new Date());
@@ -51,20 +56,45 @@ export class DokuPaymentGateway implements PaymentGateway {
       const signature = createTransactionSignature({
         method: 'POST', endpoint, accessToken, body, timestamp, clientSecret: this.config.clientSecret,
       });
+      // X-EXTERNAL-ID is also our provider-side correlation reference. Keep it
+      // attached to sanitized transport errors for operational investigation.
+      const requestId = this.createExternalId();
+      if (!requestId.trim() || requestId.length > 36) {
+        throw new AppError('PAYMENT_ERROR', 'ID korelasi request DOKU tidak valid.');
+      }
       const response = await this.httpClient.request<DokuQrisResponse | DokuVaResponse>(endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json', authorization: 'Bearer ' + accessToken,
-          'x-partner-id': this.config.clientId, 'x-external-id': this.createExternalId(),
+          'x-partner-id': this.config.clientId, 'x-external-id': requestId,
           'x-timestamp': timestamp, 'x-signature': signature, 'channel-id': this.config.channelId,
         },
         body,
-      });
+      }, { requestId });
       return input.method === 'qris'
         ? normalizeDokuQrisResponse(response as DokuQrisResponse, input)
         : normalizeDokuVaResponse(response as DokuVaResponse, input);
-    } catch {
-      throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal membuat tagihan ' + input.method.toUpperCase() + '.');
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if (error instanceof DokuHttpError) {
+        throw new AppError(
+          'PAYMENT_ERROR',
+          'Gateway DOKU gagal membuat tagihan ' + input.method.toUpperCase() + '.',
+          {
+            cause: error,
+            details: {
+              requestId: error.requestId,
+              providerStatus: error.status,
+              ...(error.providerCode ? { providerCode: error.providerCode } : {}),
+            },
+          },
+        );
+      }
+      throw new AppError(
+        'PAYMENT_ERROR',
+        'Gateway DOKU gagal membuat tagihan ' + input.method.toUpperCase() + '.',
+        { cause: error },
+      );
     }
   }
 
