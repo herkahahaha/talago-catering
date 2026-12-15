@@ -19,7 +19,7 @@ Branch: `feat/doku-payment-gateway`
 
 - [x] Unit tests signature/config/token tanpa network, database, credential nyata, atau MockPaymentGateway.
 - [x] Unit tests injectable HTTP transport menggunakan fetch fixture.
-- [ ] Adapter integration tests dengan injectable HTTP transport dan deterministic fixtures.
+- [x] Adapter integration test QRIS dengan injectable HTTP transport dan deterministic fixtures. VA adapter tests menyusul setelah request contract/BIN bank dikonfirmasi.
 - [ ] Signature tests memakai fixed cryptographic vectors/key pair.
 - [ ] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi.
 - [ ] Sandbox suite opt-in dan terpisah dari default test command.
@@ -28,8 +28,8 @@ Branch: `feat/doku-payment-gateway`
 
 - [x] Implementasikan B2B token acquisition, RSA-SHA256 signature, expiry-aware cache, dan concurrent request deduplication.
 - [x] Implementasikan SNAP transaction HMAC-SHA512 signature primitive dengan fixed test vector.
-- [ ] Integrasikan endpoint-specific headers dan transaction signing ke request builder.
-- [ ] Implementasikan VA per bank dan dynamic QRIS.
+- [x] Integrasikan endpoint-specific headers dan transaction signing ke request builder untuk QRIS SNAP.
+- [ ] Implementasikan VA DGPC per bank. Dynamic QRIS adapter sudah diimplementasikan; sandbox belum diverifikasi.
 - [x] Tambahkan credential DOKU ke env file staging/production yang sudah ada tanpa membuat file credential terpisah.
 - [ ] Tambahkan timeout, correlation ID, error mapping, sanitasi log, dan idempotency.
 - [ ] Simpan hanya provider response yang sudah disanitasi.

@@ -54,7 +54,7 @@ DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint
 
 ## Testing strategy dan acceptance criteria
 
-- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Test untuk signature primitives, config validation, HTTP transport, dan token cache sudah ditulis; import test client/signature/token dan assertion bank allowlist baru diperbaiki. Eksekusi suite masih perlu diverifikasi lokal. Credential DOKU tetap mengikuti konvensi env file staging/production yang sudah ada.
+- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Unit test request/response QRIS dan transport adapter dengan HTTP fixture sudah ditulis; eksekusi suite masih perlu diverifikasi. Eksekusi suite masih perlu diverifikasi lokal. Credential DOKU tetap mengikuti konvensi env file staging/production yang sudah ada.
 - **Adapter integration tests** memakai injectable HTTP transport dan deterministic fixtures untuk request/response, timeout, error mapping, webhook verification, duplicate/invalid callback, amount/reference mismatch, dan reconciliation integration.
 - **Application lifecycle tests** tetap memakai Mock Gateway untuk membuktikan checkout, persistence, settlement, failure, expiry, dan idempotency pada domain aplikasi.
 - **Provider sandbox tests** opt-in dan terpisah, membutuhkan credential dan koneksi DOKU.
@@ -66,8 +66,8 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [x] Implementasikan B2B token acquisition (RSA-SHA256, cache expiry, concurrent request deduplication).
 - [x] Implementasikan SNAP transaction HMAC-SHA512 signing primitive dan deterministic signature test vector.
 - [x] Sediakan injectable HTTP transport dengan timeout dan error sanitization.
-- [ ] Implementasikan endpoint-specific request signing/headers sesuai dokumentasi endpoint masing-masing.
-- [ ] Implementasikan VA dan QRIS.
+- [x] Implementasikan endpoint-specific request signing/headers untuk QRIS SNAP; VA masih menunggu provisioning BIN dan adapter bank.
+- [ ] Implementasikan VA DGPC per bank. QRIS request builder, response normalization, dan adapter sudah tersedia; sandbox belum diverifikasi.
 - [ ] Tambahkan timeout, request ID, error mapping, dan sanitasi log.
 - [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda.
 
