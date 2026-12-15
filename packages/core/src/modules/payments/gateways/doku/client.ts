@@ -1,6 +1,95 @@
+export interface DokuHttpClientOptions {
+  baseUrl: string;
+  timeoutMs?: number;
+  fetchImplementation?: typeof fetch;
+}
+
+export interface DokuRequestOptions extends Omit<RequestInit, 'signal'> {
+  signal?: AbortSignal;
+}
+
+export class DokuHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly providerCode?: string,
+  ) {
+    super(message);
+    this.name = 'DokuHttpError';
+  }
+}
+
 /**
- * DOKU HTTP transport boundary.
- * Implement timeout, correlation ID, safe error mapping and response sanitization
- * only after the exact DOKU API product/version is confirmed.
+ * Small injectable transport boundary. Provider-specific signing and headers
+ * are composed by token/payment services, not hidden inside this client.
  */
-export {};
+export class DokuHttpClient {
+  private readonly baseUrl: URL;
+  private readonly timeoutMs: number;
+  private readonly fetchImplementation: typeof fetch;
+
+  constructor(options: DokuHttpClientOptions) {
+    this.baseUrl = new URL(options.baseUrl);
+    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.fetchImplementation = options.fetchImplementation ?? fetch;
+
+    if (!Number.isInteger(this.timeoutMs) || this.timeoutMs <= 0) {
+      throw new RangeError('DOKU HTTP timeout harus berupa bilangan positif.');
+    }
+  }
+
+  async request<T>(endpoint: string, options: DokuRequestOptions = {}): Promise<T> {
+    const url = new URL(endpoint.replace(/^\//, ''), this.baseUrl.href.endsWith('/')
+      ? this.baseUrl
+      : `${this.baseUrl.href}/`);
+    const headers = new Headers(options.headers);
+    headers.set('accept', 'application/json');
+
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(this.timeoutMs)])
+      : AbortSignal.timeout(this.timeoutMs);
+
+    let response: Response;
+    try {
+      response = await this.fetchImplementation(url, {
+        ...options,
+        headers,
+        signal,
+      });
+    } catch (error) {
+      if (signal.aborted) {
+        throw new DokuHttpError('Request ke DOKU timeout atau dibatalkan.', 0);
+      }
+      throw new DokuHttpError('Tidak dapat terhubung ke DOKU.', 0);
+    }
+
+    const responseText = await response.text();
+    let responseBody: unknown;
+    if (responseText.length > 0) {
+      try {
+        responseBody = JSON.parse(responseText);
+      } catch {
+        responseBody = undefined;
+      }
+    }
+
+    if (!response.ok) {
+      const body = typeof responseBody === 'object' && responseBody !== null
+        ? responseBody as Record<string, unknown>
+        : {};
+      const providerCode = [body.responseCode, body.errorCode, body.code]
+        .find((value): value is string | number => typeof value === 'string' || typeof value === 'number');
+      throw new DokuHttpError(
+        `DOKU merespons HTTP ${response.status}.`,
+        response.status,
+        providerCode === undefined ? undefined : String(providerCode),
+      );
+    }
+
+    if (responseText.length === 0) return undefined as T;
+    if (responseBody === undefined) {
+      throw new DokuHttpError('Response DOKU bukan JSON yang valid.', response.status);
+    }
+    return responseBody as T;
+  }
+}
