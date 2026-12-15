@@ -26,7 +26,7 @@ describe('DokuHttpClient', () => {
 
   it('maps provider errors without exposing the response body', async () => {
     const fetchImplementation = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response('{"responseCode":"4000001","secret":"do-not-leak"}', { status: 400 }),
+      new Response('{"responseCode":"4000001","responseMessage":"Unauthorized Signature","secret":"do-not-leak"}', { status: 400 }),
     );
     const client = new DokuHttpClient({
       baseUrl: 'https://api-sandbox.doku.com',
@@ -38,6 +38,7 @@ describe('DokuHttpClient', () => {
       name: 'DokuHttpError',
       status: 400,
       providerCode: '4000001',
+      providerMessage: 'Unauthorized Signature',
       requestId: 'doku-request-123',
     });
     await expect(request).rejects.not.toThrow('do-not-leak');
