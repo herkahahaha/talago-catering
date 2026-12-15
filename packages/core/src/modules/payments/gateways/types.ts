@@ -42,6 +42,13 @@ export interface PaymentNotification {
   paidAt?: string;
 }
 
+export interface WebhookRequestContext {
+  method: string;
+  /** Exact request path received by the API, excluding query parameters. */
+  path: string;
+  headers: Record<string, string | undefined>;
+}
+
 export interface CancelChargeInput {
   gatewayRef: string;
   reason: string;
@@ -57,6 +64,10 @@ export interface PaymentGateway {
    * tanpa implementasi agar service tidak mengklaim tagihan sudah batal.
    */
   cancelCharge?(input: CancelChargeInput): Promise<boolean>;
-  verifyWebhook(rawBody: string, signature: string | null): boolean;
-  normalizeWebhook?(rawBody: string, signature: string | null): PaymentNotification;
+  verifyWebhook(rawBody: string, signature: string | null, context?: WebhookRequestContext): boolean;
+  normalizeWebhook?(
+    rawBody: string,
+    signature: string | null,
+    context?: WebhookRequestContext,
+  ): PaymentNotification;
 }
