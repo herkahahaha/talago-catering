@@ -37,7 +37,7 @@ Branch: `feat/doku-payment-gateway`
 
 Catatan verifikasi kontrak:
 - QRIS Query tersedia dan adapter inquiry sudah diimplementasikan di `DokuPaymentGateway.inquireCharge()` untuk QRIS yang sudah memiliki provider reference. Query membutuhkan `originalReferenceNo`; bila create timeout sebelum reference diterima, status tetap unresolved dan tidak boleh auto-retry.
-- VA Check Status terdokumentasi di `/v1.0/transfer-va/status`, tetapi kompatibilitas dengan DGPC v1.1 dan keempat bank merchant belum dikonfirmasi.
+- VA Check Status SNAP terdokumentasi di `POST /orders/v1.0/transfer-va/status` dan direferensikan dari panduan BCA DGPC v1.1. Response memakai struktur bank-specific `virtualAccountData`; mapping paid/pending dan dukungan untuk provisioning BCA/BRI/Mandiri/BSI tetap perlu divalidasi sandbox sebelum diaktifkan.
 - Belum ada jaminan idempotency provider yang terverifikasi. Tetap non-idempotent dan jangan retry create otomatis.
 - [x] Simpan hanya provider response yang sudah disanitasi; adapter hanya memetakan field yang diperlukan dan tidak menyimpan raw response.
 
