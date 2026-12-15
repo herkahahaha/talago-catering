@@ -56,16 +56,16 @@ export function buildDokuQrisRequest(input: ChargeInput, config: DokuConfig): Do
 export function buildDokuVaRequest(input: ChargeInput, config: DokuConfig): DokuVaRequestBody {
   if (input.method !== 'va' || !input.channel) throw new Error('Request VA DOKU membutuhkan metode va dan bank yang dipilih.');
   if (!config.vaBanks.includes(input.channel)) throw new Error('Bank VA DOKU tidak diaktifkan: ' + input.channel + '.');
-  const bin = config.vaPartnerServiceIds[input.channel];
-  if (!bin || !/^[0-9]{1,8}$/.test(bin)) throw new Error('Partner Service ID DOKU belum valid untuk ' + input.channel + '.');
+  const merchantBin = config.vaMerchantBins[input.channel];
+  if (!merchantBin || !/^[0-9]{2,8}$/.test(merchantBin)) throw new Error('Merchant BIN SNAP DGPC DOKU belum valid untuk ' + input.channel + '.');
   if (!input.customerName.trim() || input.customerName.length > 255) throw new Error('Nama customer VA harus berisi 1-255 karakter.');
   if (!input.orderNo.trim() || input.orderNo.length > 64) throw new Error('Nomor invoice VA DOKU harus berisi 1-64 karakter.');
   if (!Number.isFinite(input.amount) || input.amount <= 0) throw new Error('Nominal VA harus lebih besar dari nol.');
   if (!Number.isFinite(input.expiresAt.getTime())) throw new Error('Waktu kedaluwarsa VA tidak valid.');
 
-  const partnerServiceId = bin.padStart(8, ' ');
-  // DGPC: merchant sends its configured sub-BIN prefix; DOKU generates the final customerNo/VA suffix.
-  const customerNo = '0';
+  // SNAP DGPC Merchant BIN = Partner Service ID + final-digit Prefix Customer No.
+  const partnerServiceId = merchantBin.slice(0, -1).padStart(8, ' ');
+  const customerNo = merchantBin.slice(-1);
   return {
     partnerServiceId, customerNo, virtualAccountNo: partnerServiceId + customerNo,
     virtualAccountName: input.customerName.trim(), trxId: input.orderNo,
