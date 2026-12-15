@@ -22,7 +22,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Adapter integration test QRIS dengan injectable HTTP transport dan deterministic fixtures.
 - [x] Unit contract tests VA DGPC empat bank, BIN padding, channel mapping, serta response normalization.
 - [x] Signature tests memakai fixed HMAC-SHA512 vector dan RSA-SHA256 key pair verification.
-- [ ] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi.
+- [x] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi (`checkout-webhook.test.ts`, `payment-lifecycle.test.ts`).
 - [ ] Sandbox suite opt-in dan terpisah dari default test command.
 
 ## Task 3 — DOKU client dan charge creation
@@ -34,13 +34,19 @@ Branch: `feat/doku-payment-gateway`
 - [x] Tambahkan credential DOKU ke env file staging/production yang sudah ada tanpa membuat file credential terpisah.
 - [x] Tambahkan timeout transport (15 detik default, configurable untuk test), correlation ID via `X-EXTERNAL-ID`, dan error mapping dengan metadata provider yang disanitasi.
 - [ ] Verifikasi dukungan idempotency/inquiry DOKU untuk menangani timeout dengan outcome tidak diketahui; jangan retry create-charge secara otomatis sebelum kontraknya jelas.
-- [ ] Simpan hanya provider response yang sudah disanitasi.
+- [x] Simpan hanya provider response yang sudah disanitasi; adapter hanya memetakan field yang diperlukan dan tidak menyimpan raw response.
 
 ## Task 4 — Webhook
 
-- [ ] Verifikasi notification signature menggunakan raw body/header asli.
-- [ ] Normalisasi event dan integrasikan dedupe, amount matching, audit, dan state transition.
-- [ ] Uji signature invalid, duplicate, unknown status, unknown reference, dan callback terlambat.
+- [x] Verifikasi signature notification SNAP DGPC VA v1.1 memakai body JSON yang di-minify sesuai kontrak DOKU, header asli, access token, method, dan request path aktual.
+- [x] Normalisasi callback VA (event ID dari `X-EXTERNAL-ID`, gateway reference dari `virtualAccountNo`, amount dari `paidAmount`) ke kontrak domain; gunakan pipeline dedupe, amount matching, audit, dan state transition yang sudah ada.
+- [x] Uji signature invalid, duplicate, unknown status/reference, dan callback terlambat melalui adapter unit tests serta application lifecycle tests dengan Mock Gateway.
+- [ ] Konfirmasi dan implementasikan notifikasi/rekonsiliasi QRIS. Kontrak callback QRIS belum terverifikasi; jangan aktifkan capability DOKU secara global sebelum ini selesai.
+
+Catatan implementasi VA:
+- Endpoint merchant mengikuti URL yang dikonfigurasi di DOKU Dashboard. Signature memakai exact request path yang diterima API, bukan path endpoint API DOKU.
+- Callback VA SNAP DGPC v1.1 membawa pembayaran sukses sebagai event pembayaran; belum ada status field pada payload callback ini. Status dinormalisasi menjadi `settled` hanya untuk callback pembayaran valid.
+- API membalas SNAP response `2002500 / Success`.
 
 ## Task 5 — Sandbox QA
 
