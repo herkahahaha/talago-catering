@@ -63,9 +63,13 @@ export function buildDokuVaRequest(input: ChargeInput, config: DokuConfig): Doku
   if (!Number.isFinite(input.amount) || input.amount <= 0) throw new Error('Nominal VA harus lebih besar dari nol.');
   if (!Number.isFinite(input.expiresAt.getTime())) throw new Error('Waktu kedaluwarsa VA tidak valid.');
 
-  // SNAP DGPC Merchant BIN = Partner Service ID + final-digit Prefix Customer No.
-  const partnerServiceId = merchantBin.slice(0, -1).padStart(8, ' ');
-  const customerNo = merchantBin.slice(-1);
+  // BSI's merchant provisioning is exceptional: BIN 202020 maps to
+  // Partner Service ID 2020 + customerNo prefix 20 (not 20202 + 0).
+  const partnerServiceIdValue = input.channel === 'bsi'
+    ? '2020'
+    : merchantBin.slice(0, -1);
+  const customerNo = input.channel === 'bsi' ? '20' : merchantBin.slice(-1);
+  const partnerServiceId = partnerServiceIdValue.padStart(8, ' ');
   return {
     partnerServiceId, customerNo, virtualAccountNo: partnerServiceId + customerNo,
     virtualAccountName: input.customerName.trim(), trxId: input.orderNo,
