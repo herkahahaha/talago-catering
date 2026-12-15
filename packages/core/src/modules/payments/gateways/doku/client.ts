@@ -14,6 +14,7 @@ export class DokuHttpError extends Error {
     readonly status: number,
     readonly providerCode?: string,
     readonly requestId?: string,
+    readonly providerMessage?: string,
   ) {
     super(message);
     this.name = 'DokuHttpError';
@@ -84,11 +85,15 @@ export class DokuHttpClient {
         : {};
       const providerCode = [body.responseCode, body.errorCode, body.code]
         .find((value): value is string | number => typeof value === 'string' || typeof value === 'number');
+      const providerMessage = typeof body.responseMessage === 'string'
+        ? body.responseMessage.replace(/[\\r\\n\\t]+/g, ' ').trim().slice(0, 256)
+        : undefined;
       throw new DokuHttpError(
         `DOKU merespons HTTP ${response.status}.`,
         response.status,
         providerCode === undefined ? undefined : String(providerCode),
         context.requestId,
+        providerMessage,
       );
     }
 
