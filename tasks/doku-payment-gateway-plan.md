@@ -69,8 +69,8 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [x] Sediakan injectable HTTP transport dengan timeout dan error sanitization.
 - [x] Implementasikan endpoint-specific request signing/headers untuk QRIS SNAP dan VA DGPC v1.1; adapter tests memakai HTTP fixtures.
 - [x] Implementasikan VA DGPC per bank; capability tetap nonaktif sampai webhook verification/lifecycle dan sandbox diverifikasi.
-- [ ] Tambahkan timeout, request ID, error mapping, dan sanitasi log.
-- [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda.
+- [x] Terapkan timeout transport (15 detik default, injectable), correlation ID (`X-EXTERNAL-ID`), error mapping aman, dan sanitasi error; credential/body mentah tidak dimasukkan ke error aplikasi.
+- [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda; perlu strategi inquiry/idempotency provider yang terverifikasi sebelum retry otomatis.
 
 ## Phase 3 — Webhook dan lifecycle
 
