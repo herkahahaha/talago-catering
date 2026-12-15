@@ -33,11 +33,12 @@ describe('DokuHttpClient', () => {
       fetchImplementation,
     });
 
-    const request = client.request('/snap-adapter/test');
+    const request = client.request('/snap-adapter/test', {}, { requestId: 'doku-request-123' });
     await expect(request).rejects.toMatchObject({
       name: 'DokuHttpError',
       status: 400,
       providerCode: '4000001',
+      requestId: 'doku-request-123',
     });
     await expect(request).rejects.not.toThrow('do-not-leak');
   });
