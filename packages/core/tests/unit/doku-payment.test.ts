@@ -53,6 +53,7 @@ describe('DOKU QRIS request contract', () => {
   it('rejects non-success responses and incomplete provider payloads', () => {
     expect(() => normalizeDokuQrisResponse({ responseCode: '4004700' }, input)).toThrow();
     expect(() => normalizeDokuQrisResponse({ responseCode: '2004800', referenceNo: 'REF' }, input)).toThrow();
+    expect(() => normalizeDokuQrisResponse({ responseCode: '2004800', referenceNo: 'REF', qrContent: 'QR', validityPeriod: 'not-a-date' }, input)).toThrow();
   });
 
   it('rejects non-QRIS input and oversized partner references', () => {
