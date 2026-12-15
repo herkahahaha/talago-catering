@@ -211,6 +211,39 @@ describe('webhook pembayaran (PRD §4.3)', () => {
     expect((await orderState(ctx, created.order.id))?.status).toBe('pending_payment');
   });
 
+  it('mengabaikan webhook dengan gateway reference yang tidak dikenal', async () => {
+    const eventId = `evt-unknown-${crypto.randomUUID()}`;
+    const rawBody = JSON.stringify({
+      eventId,
+      gatewayRef: `UNKNOWN-${crypto.randomUUID()}`,
+      status: 'settled',
+      amount: 125000,
+    });
+    const result = await handlePaymentWebhook(ctx.db, {
+      rawBody,
+      signature: signWebhookPayload(rawBody),
+    });
+
+    expect(result.outcome).toBe('ignored');
+    const event = await ctx.db.execute(
+      sql`SELECT processed_at FROM webhook_events WHERE event_id = ${eventId}`,
+    );
+    expect(event.rows[0]).toMatchObject({ processed_at: expect.anything() });
+  });
+
+  it('menolak status webhook yang tidak dikenal sebelum membuat event', async () => {
+    const rawBody = JSON.stringify({
+      eventId: `evt-status-${crypto.randomUUID()}`,
+      gatewayRef: 'MOCK-UNKNOWN-REF',
+      status: 'pending',
+      amount: 125000,
+    });
+    await expect(handlePaymentWebhook(ctx.db, {
+      rawBody,
+      signature: signWebhookPayload(rawBody),
+    })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
   it('pembayaran telat dengan sisa kapasitas menjadi paid', async () => {
     const date = addDays(todayWib(), 34);
     await ensureDay(ctx.db, date);
