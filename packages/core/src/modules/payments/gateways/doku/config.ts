@@ -56,12 +56,12 @@ export function getDokuConfig(): DokuConfig {
   }
 
   const vaMerchantBins: Record<string, string> = {};
-  for (const entry of env.DOKU_VA_PARTNER_SERVICE_IDS.split(',').map((value) => value.trim()).filter(Boolean)) {
+  for (const entry of env.DOKU_VA_MERCHANT_BINS.split(',').map((value) => value.trim()).filter(Boolean)) {
     const separator = entry.indexOf('=');
     const bank = entry.slice(0, separator).trim().toLowerCase();
     const merchantBin = entry.slice(separator + 1).trim();
     if (separator < 1 || !DOKU_SUPPORTED_VA_BANKS.includes(bank as (typeof DOKU_SUPPORTED_VA_BANKS)[number]) || !/^[0-9]{2,8}$/.test(merchantBin)) {
-      throw new Error('Format DOKU_VA_PARTNER_SERVICE_IDS tidak valid; gunakan bank=MerchantBIN (SNAP DGPC) dipisahkan koma.');
+      throw new Error('Format DOKU_VA_MERCHANT_BINS tidak valid; gunakan bank=MerchantBIN (SNAP DGPC) dipisahkan koma.');
     }
     if (vaMerchantBins[bank]) throw new Error('Merchant BIN DOKU duplikat untuk bank ' + bank + '.');
     vaMerchantBins[bank] = merchantBin;
