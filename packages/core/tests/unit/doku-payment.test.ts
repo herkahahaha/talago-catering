@@ -311,6 +311,31 @@ describe('DOKU QRIS inquiry adapter transport', () => {
   });
 });
 
+describe('DOKU ambiguous create outcomes', () => {
+  it('marks a transport timeout as unknown instead of a definite provider rejection', async () => {
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const privateKey = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const gateway = new DokuPaymentGateway({
+      config: { ...config, merchantPrivateKey: privateKey },
+      now: () => new Date('2026-12-15T10:00:00.000Z'),
+      createExternalId: () => '202612151000000004',
+      fetchImplementation: async (request) => {
+        if (String(request).endsWith('/authorization/v1/access-token/b2b')) {
+          return new Response(JSON.stringify({ accessToken: 'access-token-test', expiresIn: 900 }), {
+            status: 200, headers: { 'content-type': 'application/json' },
+          });
+        }
+        throw new Error('socket timeout');
+      },
+    });
+
+    await expect(gateway.createCharge(input)).rejects.toMatchObject({
+      code: 'PAYMENT_ERROR',
+      details: { providerStatus: 0, outcomeUnknown: true },
+    });
+  });
+});
+
 describe('DOKU VA adapter transport', () => {
   it('requests a B2B token then sends a signed SNAP VA DGPC request', async () => {
     const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
