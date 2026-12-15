@@ -163,6 +163,7 @@ describe('DOKU VA DGPC request contract', () => {
       virtualAccountName: 'Pelanggan Test', trxId: 'ORD-VA-123',
       totalAmount: { value: '125000.00', currency: 'IDR' },
       additionalInfo: { channel: dokuChannel }, virtualAccountTrxType: 'C',
+      expiredDate: '2026-12-15T17:10:00+07:00',
     });
   });
 
