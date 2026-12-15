@@ -86,7 +86,7 @@ export class DokuHttpClient {
       const providerCode = [body.responseCode, body.errorCode, body.code]
         .find((value): value is string | number => typeof value === 'string' || typeof value === 'number');
       const providerMessage = typeof body.responseMessage === 'string'
-        ? body.responseMessage.replace(/[\\r\\n\\t]+/g, ' ').trim().slice(0, 256)
+        ? body.responseMessage.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 256)
         : undefined;
       throw new DokuHttpError(
         `DOKU merespons HTTP ${response.status}.`,
