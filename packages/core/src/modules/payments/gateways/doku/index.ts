@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { AppError } from '../../../../lib/ids';
-import type { PaymentGateway, ChargeInput, ChargeResult } from '../types';
+import type { PaymentGateway, ChargeInput, ChargeResult, WebhookRequestContext, PaymentNotification } from '../types';
 import { getDokuConfig, type DokuConfig } from './config';
 import { DokuHttpClient, DokuHttpError } from './client';
 import {
@@ -9,6 +9,7 @@ import {
 } from './payment';
 import type { DokuQrisResponse, DokuVaResponse } from './payment';
 import { createTransactionSignature, serializeDokuRequestBody } from './signature';
+import { normalizeDokuVaPaymentNotification, verifyDokuVaNotificationSignature } from './notification';
 import { DokuTokenProvider } from './token';
 
 export interface DokuPaymentGatewayOptions {
@@ -98,5 +99,18 @@ export class DokuPaymentGateway implements PaymentGateway {
     }
   }
 
-  verifyWebhook(_rawBody: string, _signature: string | null): boolean { return false; }
+  verifyWebhook(rawBody: string, signature: string | null, context?: WebhookRequestContext): boolean {
+    return verifyDokuVaNotificationSignature(rawBody, signature, context, {
+      clientId: this.config.clientId,
+      clientSecret: this.config.clientSecret,
+    });
+  }
+
+  normalizeWebhook(
+    rawBody: string,
+    _signature: string | null,
+    context?: WebhookRequestContext,
+  ): PaymentNotification {
+    return normalizeDokuVaPaymentNotification(rawBody, context);
+  }
 }
