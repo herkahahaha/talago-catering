@@ -13,7 +13,7 @@ const dokuConfigSchema = z.object({
   qris: z.object({
     merchantId: z.string().min(1),
     terminalId: z.string().min(1),
-    postalCode: z.string().regex(/^\\d{1,5}$/),
+    postalCode: z.string().regex(/^\d{1,5}$/),
     feeType: z.literal('1'),
   }).optional(),
   vaBanks: z.array(dokuBankSchema).min(1),
