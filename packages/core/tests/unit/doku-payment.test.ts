@@ -233,7 +233,7 @@ describe('DOKU QRIS adapter transport', () => {
     expect(headers.get('authorization')).toBe('Bearer access-token-test');
     expect(headers.get('x-partner-id')).toBe('client-id');
     expect(headers.get('x-external-id')).toBe('202612151000000001');
-    expect(headers.get('x-timestamp')).toBe('2026-12-15T10:00:00.000Z');
+    expect(headers.get('x-timestamp')).toBe('2026-12-15T10:00:00Z');
     expect(headers.get('x-signature')).toBeTruthy();
     expect(headers.get('channel-id')).toBe('H2H');
     expect(JSON.parse(String(calls[1]?.init.body))).toMatchObject({
