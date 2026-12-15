@@ -48,7 +48,7 @@ describe('DOKU configuration', () => {
     const config = getDokuConfig();
 
     expect(config.vaBanks).toEqual(['bca', 'bri', 'mandiri', 'bsi']);
-    expect(config.vaPartnerServiceIds).toEqual({ bca: '190089', bri: '139256', mandiri: '861880', bsi: '202020' });
+    expect(config.vaMerchantBins).toEqual({ bca: '190089', bri: '139256', mandiri: '861880', bsi: '202020' });
     expect(config.qris).toBeUndefined();
     expect(config.tokenUrl).toBe('https://api-sandbox.doku.com/authorization/v1/access-token/b2b');
     expect(config.channelId).toBe('H2H');
