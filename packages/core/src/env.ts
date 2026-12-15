@@ -60,7 +60,7 @@ const envSchema = z.object({
   DOKU_QRIS_TERMINAL_ID: z.string().optional(),
   DOKU_QRIS_POSTAL_CODE: z.string().optional(),
   DOKU_VA_BANKS: z.string().default('bca,bri,mandiri,bsi'),
-  DOKU_VA_PARTNER_SERVICE_IDS: z.string().default(''),
+  DOKU_VA_MERCHANT_BINS: z.string().default(''),
   ADMIN_EMAIL: z.string().default('admin@catering.local'),
   ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
