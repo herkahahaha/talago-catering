@@ -16,7 +16,8 @@ Branch: `feat/doku-payment-gateway`
 
 ## Task 2 — Automated testing (terpisah dari Mock Gateway)
 
-- [ ] DOKU unit tests tanpa network, database, credential nyata, atau MockPaymentGateway.
+- [x] Unit tests signature/config/token tanpa network, database, credential nyata, atau MockPaymentGateway.
+- [x] Unit tests injectable HTTP transport menggunakan fetch fixture.
 - [ ] Adapter integration tests dengan injectable HTTP transport dan deterministic fixtures.
 - [ ] Signature tests memakai fixed cryptographic vectors/key pair.
 - [ ] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi.
@@ -24,7 +25,9 @@ Branch: `feat/doku-payment-gateway`
 
 ## Task 3 — DOKU client dan charge creation
 
-- [ ] Implementasikan token acquisition dan signature sesuai dokumentasi resmi.
+- [x] Implementasikan B2B token acquisition, RSA-SHA256 signature, expiry-aware cache, dan concurrent request deduplication.
+- [x] Implementasikan SNAP transaction HMAC-SHA512 signature primitive dengan fixed test vector.
+- [ ] Integrasikan endpoint-specific headers dan transaction signing ke request builder.
 - [ ] Implementasikan VA per bank dan dynamic QRIS.
 - [ ] Tambahkan timeout, correlation ID, error mapping, sanitasi log, dan idempotency.
 - [ ] Simpan hanya provider response yang sudah disanitasi.

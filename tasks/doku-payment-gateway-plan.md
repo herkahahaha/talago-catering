@@ -46,14 +46,13 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 | `DOKU_QRIS_MERCHANT_ID` | Merchant ID QRIS |
 | `DOKU_QRIS_TERMINAL_ID` | Terminal ID QRIS |
 | `DOKU_QRIS_POSTAL_CODE` | Postal code untuk request QRIS |
-
 | `DOKU_VA_BANKS` | Allowlist internal bank VA: bca,bri,mandiri,bsi |
 
 DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint pada scope Direct API SNAP yang menggunakannya. DOKU Public Key/notification verification key juga belum dipakai sampai format signature notifikasi merchant diverifikasi. Merchant Public Key adalah pasangan publik dari private key merchant; private key tidak boleh dikirim ke DOKU atau disimpan di Git.
 
 ## Testing strategy dan acceptance criteria
 
-- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata.
+- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Saat ini signature primitives, config validation, HTTP transport, dan token cache sudah memiliki unit tests.
 - **Adapter integration tests** memakai injectable HTTP transport dan deterministic fixtures untuk request/response, timeout, error mapping, webhook verification, duplicate/invalid callback, amount/reference mismatch, dan reconciliation integration.
 - **Application lifecycle tests** tetap memakai Mock Gateway untuk membuktikan checkout, persistence, settlement, failure, expiry, dan idempotency pada domain aplikasi.
 - **Provider sandbox tests** opt-in dan terpisah, membutuhkan credential dan koneksi DOKU.
@@ -62,7 +61,10 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 
 ## Phase 2 â€” DOKU client dan charge creation
 
-- [ ] Implementasikan token acquisition dan request signing sesuai dokumentasi endpoint masing-masing.
+- [x] Implementasikan B2B token acquisition (RSA-SHA256, cache expiry, concurrent request deduplication).
+- [x] Implementasikan SNAP transaction HMAC-SHA512 signing primitive dan deterministic signature test vector.
+- [x] Sediakan injectable HTTP transport dengan timeout dan error sanitization.
+- [ ] Implementasikan endpoint-specific request signing/headers sesuai dokumentasi endpoint masing-masing.
 - [ ] Implementasikan VA dan QRIS.
 - [ ] Tambahkan timeout, request ID, error mapping, dan sanitasi log.
 - [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda.
