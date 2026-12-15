@@ -52,6 +52,7 @@ services:
       dockerfile: deploy/Dockerfile.api
     env_file:
       - env/.env.production
+      - env/.env.production.doku
     environment:
       ROLE: web
     ports:
@@ -69,6 +70,7 @@ services:
       dockerfile: deploy/Dockerfile.api
     env_file:
       - env/.env.production
+      - env/.env.production.doku
     environment:
       ROLE: worker
     # Image API punya healthcheck HTTP untuk peran web; worker tidak membuka port.

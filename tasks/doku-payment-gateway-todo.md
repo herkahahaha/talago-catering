@@ -29,6 +29,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Implementasikan SNAP transaction HMAC-SHA512 signature primitive dengan fixed test vector.
 - [ ] Integrasikan endpoint-specific headers dan transaction signing ke request builder.
 - [ ] Implementasikan VA per bank dan dynamic QRIS.
+- [x] Pisahkan DOKU runtime secrets dari environment umum Docker Compose.
 - [ ] Tambahkan timeout, correlation ID, error mapping, sanitasi log, dan idempotency.
 - [ ] Simpan hanya provider response yang sudah disanitasi.
 

@@ -33,6 +33,7 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [ ] Tambahkan input pemilihan bank VA yang provider-neutral dan validasi server-side.
 - [ ] Pastikan customer name diteruskan ke `ChargeInput` dari data order/customer yang benar.
 - [ ] Implementasikan adapter setelah request/response dan webhook contract diverifikasi.
+- [x] Pisahkan DOKU runtime secrets ke env file khusus yang hanya dipasang pada API dan worker.
 
 ## Konfigurasi credential
 
@@ -52,7 +53,7 @@ DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint
 
 ## Testing strategy dan acceptance criteria
 
-- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Saat ini signature primitives, config validation, HTTP transport, dan token cache sudah memiliki unit tests.
+- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Saat ini signature primitives, config validation, HTTP transport, dan token cache sudah memiliki unit tests. Credential DOKU dipisahkan dari env umum dan hanya diinjeksikan ke API/worker.
 - **Adapter integration tests** memakai injectable HTTP transport dan deterministic fixtures untuk request/response, timeout, error mapping, webhook verification, duplicate/invalid callback, amount/reference mismatch, dan reconciliation integration.
 - **Application lifecycle tests** tetap memakai Mock Gateway untuk membuktikan checkout, persistence, settlement, failure, expiry, dan idempotency pada domain aplikasi.
 - **Provider sandbox tests** opt-in dan terpisah, membutuhkan credential dan koneksi DOKU.
