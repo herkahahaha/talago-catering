@@ -37,7 +37,9 @@ Branch: `feat/doku-payment-gateway`
 
 Catatan verifikasi kontrak:
 - QRIS Query tersedia dan adapter inquiry sudah diimplementasikan di `DokuPaymentGateway.inquireCharge()` untuk QRIS yang sudah memiliki provider reference. Query membutuhkan `originalReferenceNo`; bila create timeout sebelum reference diterima, status tetap unresolved dan tidak boleh auto-retry.
-- VA Check Status SNAP terdokumentasi di `POST /orders/v1.0/transfer-va/status` dan direferensikan dari panduan BCA DGPC v1.1. Response memakai struktur bank-specific `virtualAccountData`; mapping paid/pending dan dukungan untuk provisioning BCA/BRI/Mandiri/BSI tetap perlu divalidasi sandbox sebelum diaktifkan.
+- VA Check Status SNAP terdokumentasi di `POST /orders/v1.0/transfer-va/status`. Request memakai `partnerServiceId`, `customerNo`, dan `virtualAccountNo`; `inquiryRequestId` conditional dan `paymentRequestId` wajib bila pembayaran sudah terjadi. Jika `inquiryRequestId` tidak dikirim, dokumentasi menyebut response dapat mengembalikan daftar transaksi berdasarkan `virtualAccountNo`.
+- Response VA memang memiliki `virtualAccountData` dan `paymentFlagReason`; contoh BRI/Mandiri yang dipublikasikan memperlihatkan `Pending`. Namun dokumentasi VA tidak memberikan mapping status terminal yang cukup jelas untuk membedakan settled/pending secara konsisten. Kode `latestTransactionStatus` 00–07 pada halaman yang sama berada di bagian Direct Debit, jadi tidak boleh dipakai untuk VA.
+- Dokumentasi juga mengingatkan Check Status dilakukan setelah 60 detik dari penyelesaian pembayaran. Endpoint dan request contract sudah terkonfirmasi secara dokumentasi, tetapi response sukses, perilaku array, serta kecocokan provisioning DGPC merchant untuk BCA/BRI/Mandiri/BSI masih harus direkam dari sandbox sebelum normalizer/auto-reconciliation diaktifkan.
 - Belum ada jaminan idempotency provider yang terverifikasi. Tetap non-idempotent dan jangan retry create otomatis.
 - [x] Simpan hanya provider response yang sudah disanitasi; adapter hanya memetakan field yang diperlukan dan tidak menyimpan raw response.
 
@@ -71,4 +73,4 @@ Catatan recovery:
 - Dispatch berikutnya tidak akan mengirim create ulang. Attempt juga tidak dapat ditutup/diganti metode sampai admin melakukan reconciliation.
 - Admin endpoint hanya untuk role admin. QRIS status settled/failed diteruskan ke pipeline lifecycle webhook yang sama; pending/refunded tidak mengubah order; not_found tetap dikarantina.
 - Untuk unknown QRIS, inquiry memakai partner reference yang sudah diketahui sebagai kandidat provider reference. Jika DOKU tidak mengembalikan transaksi dengan reference tersebut, dibutuhkan pemeriksaan manual DOKU; tidak ada retry otomatis.
-- VA unknown outcome belum dapat di-query otomatis sampai endpoint status DGPC v1.1 dikonfirmasi.
+- VA unknown outcome tetap dikarantina. Endpoint Check Status SNAP sudah diketahui, tetapi belum boleh mengubah state payment sampai response sukses/pending dan perilaku lookup untuk empat bank merchant tervalidasi dari sandbox.
