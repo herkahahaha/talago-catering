@@ -6,6 +6,11 @@ import type { ChargeInput } from '../../src/modules/payments/gateways/types';
 
 const enabled = process.env.DOKU_SANDBOX_TESTS === '1';
 const sandboxDescribe = enabled ? describe : describe.skip;
+const hasAnyQrisConfig = [
+  process.env.DOKU_QRIS_MERCHANT_ID,
+  process.env.DOKU_QRIS_TERMINAL_ID,
+  process.env.DOKU_QRIS_POSTAL_CODE,
+].some((value) => Boolean(value?.trim()));
 
 sandboxDescribe('DOKU sandbox acceptance', () => {
   function createSandboxGateway(): { gateway: DokuPaymentGateway; config: ReturnType<typeof getDokuConfig> } {
@@ -16,7 +21,7 @@ sandboxDescribe('DOKU sandbox acceptance', () => {
     return { gateway: new DokuPaymentGateway({ config }), config };
   }
 
-  it('creates a QRIS charge and queries its provider status', async () => {
+  it.skipIf(!hasAnyQrisConfig)('creates a QRIS charge and queries its provider status', async () => {
     const { gateway } = createSandboxGateway();
     const baseInput: Omit<ChargeInput, 'method' | 'channel'> = {
       orderId: randomUUID(),
