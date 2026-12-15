@@ -33,7 +33,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Implementasikan VA DGPC per bank dengan shared SNAP signing/transport; capability tetap disabled sampai webhook siap.
 - [x] Tambahkan credential DOKU ke env file staging/production yang sudah ada tanpa membuat file credential terpisah.
 - [x] Tambahkan timeout transport (15 detik default, configurable untuk test), correlation ID via `X-EXTERNAL-ID`, dan error mapping dengan metadata provider yang disanitasi.
-- [ ] Selesaikan recovery outcome tidak diketahui. QRIS Query API sudah diimplementasikan untuk transaksi yang memiliki provider reference; timeout sebelum reference diterima tetap memerlukan prosedur manual/merchant support. VA inquiry dan idempotency provider belum terverifikasi; jangan retry create-charge otomatis.
+- [ ] Selesaikan recovery outcome tidak diketahui untuk VA dan timeout QRIS yang query-nya `not_found`. QRIS Query + admin reconciliation sudah tersedia; hasil `not_found` tetap dikarantina dan tidak boleh memicu retry otomatis. VA inquiry dan idempotency provider belum terverifikasi.
 
 Catatan verifikasi kontrak:
 - QRIS Query tersedia dan adapter inquiry sudah diimplementasikan di `DokuPaymentGateway.inquireCharge()` untuk QRIS yang sudah memiliki provider reference. Query membutuhkan `originalReferenceNo`; bila create timeout sebelum reference diterima, status tetap unresolved dan tidak boleh auto-retry.
@@ -57,8 +57,17 @@ Catatan implementasi VA:
 
 - [ ] Jalankan opt-in sandbox suite untuk QRIS create + inquiry dan VA BCA/BRI/Mandiri/BSI create (`pnpm --filter @catering/core test:sandbox`); settlement/callback tetap perlu diuji manual di dashboard sandbox.
 - [ ] Uji expiry, callback duplicate/late, amount mismatch, dan provider timeout.
+- [ ] Uji unknown create outcome end-to-end: outbox quarantine, block retry/metode baru, admin QRIS inquiry, settlement atau hasil not_found.
 
 ## Task 6 — Release readiness
 
 - [ ] Jalankan lint, typecheck, tests, build, dan rollback drill.
 - [ ] Pertahankan `PAYMENT_GATEWAY=mock` sebagai default sampai aktivasi produksi disetujui.
+
+
+Catatan recovery:
+- Timeout/network error, HTTP 5xx/409, atau response sukses yang tidak dapat dinormalisasi ditandai `outcomeUnknown`; outbox masuk status `unknown` dan payment tetap pending.
+- Dispatch berikutnya tidak akan mengirim create ulang. Attempt juga tidak dapat ditutup/diganti metode sampai admin melakukan reconciliation.
+- Admin endpoint hanya untuk role admin. QRIS status settled/failed diteruskan ke pipeline lifecycle webhook yang sama; pending/refunded tidak mengubah order; not_found tetap dikarantina.
+- Untuk unknown QRIS, inquiry memakai partner reference yang sudah diketahui sebagai kandidat provider reference. Jika DOKU tidak mengembalikan transaksi dengan reference tersebut, dibutuhkan pemeriksaan manual DOKU; tidak ada retry otomatis.
+- VA unknown outcome belum dapat di-query otomatis sampai endpoint status DGPC v1.1 dikonfirmasi.
