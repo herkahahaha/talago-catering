@@ -12,7 +12,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Tambahkan contoh konfigurasi sandbox dan production tanpa secret.
 - [x] Tambahkan input pemilihan bank VA dan validasi allowlist pada checkout; simpan channel ke outbox.
 - [x] Pastikan customer name diteruskan ke `ChargeInput`.
-- [x] Terima BIN DGPC dari merchant: BCA 190089, BRI 139256, Mandiri 861880, BSI 202020.
+- [x] Terima Merchant BIN SNAP DGPC dari merchant dan derivasi Partner Service ID + Prefix Customer No per bank.
 - [x] Implementasikan request builder/response normalization VA DGPC per bank; aktivasi tetap menunggu webhook.
 
 ## Task 2 — Automated testing (terpisah dari Mock Gateway)
