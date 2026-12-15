@@ -41,6 +41,7 @@ export class DokuPaymentGateway implements PaymentGateway {
     this.createExternalId = options.createExternalId ?? (() => String(Date.now()) + String(randomInt(100_000, 999_999)));
     this.capabilities = {
       methods: [], supportsRefund: false, supportsInquiry: false,
+      // VA notification is implemented; keep the gateway globally disabled until QRIS reconciliation is verified.
       supportsWebhook: false, supportsIdempotency: false,
     };
   }
