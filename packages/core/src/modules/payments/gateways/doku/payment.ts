@@ -58,6 +58,9 @@ export function buildDokuVaRequest(input: ChargeInput, config: DokuConfig): Doku
   if (!config.vaBanks.includes(input.channel)) throw new Error('Bank VA DOKU tidak diaktifkan: ' + input.channel + '.');
   const merchantBin = config.vaMerchantBins[input.channel];
   if (!merchantBin || !/^[0-9]{2,8}$/.test(merchantBin)) throw new Error('Merchant BIN SNAP DGPC DOKU belum valid untuk ' + input.channel + '.');
+  if (input.channel === 'bsi' && merchantBin !== '202020') {
+    throw new Error('Merchant BIN BSI SNAP DGPC harus 202020 sesuai provisioning merchant.');
+  }
   if (!input.customerName.trim() || input.customerName.length > 255) throw new Error('Nama customer VA harus berisi 1-255 karakter.');
   if (!input.orderNo.trim() || input.orderNo.length > 64) throw new Error('Nomor invoice VA DOKU harus berisi 1-64 karakter.');
   if (!Number.isFinite(input.amount) || input.amount <= 0) throw new Error('Nominal VA harus lebih besar dari nol.');
