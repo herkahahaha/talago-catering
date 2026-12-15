@@ -14,25 +14,33 @@ Branch: `feat/doku-payment-gateway`
 - [ ] Pastikan customer name diteruskan ke `ChargeInput`.
 - [ ] Implementasikan adapter DOKU setelah seluruh request/response contract diverifikasi.
 
-## Task 2 — DOKU client dan charge creation
+## Task 2 — Automated testing (terpisah dari Mock Gateway)
+
+- [ ] DOKU unit tests tanpa network, database, credential nyata, atau MockPaymentGateway.
+- [ ] Adapter integration tests dengan injectable HTTP transport dan deterministic fixtures.
+- [ ] Signature tests memakai fixed cryptographic vectors/key pair.
+- [ ] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi.
+- [ ] Sandbox suite opt-in dan terpisah dari default test command.
+
+## Task 3 — DOKU client dan charge creation
 
 - [ ] Implementasikan token acquisition dan signature sesuai dokumentasi resmi.
 - [ ] Implementasikan VA per bank dan dynamic QRIS.
 - [ ] Tambahkan timeout, correlation ID, error mapping, sanitasi log, dan idempotency.
 - [ ] Simpan hanya provider response yang sudah disanitasi.
 
-## Task 3 — Webhook
+## Task 4 — Webhook
 
 - [ ] Verifikasi notification signature menggunakan raw body/header asli.
 - [ ] Normalisasi event dan integrasikan dedupe, amount matching, audit, dan state transition.
 - [ ] Uji signature invalid, duplicate, unknown status, unknown reference, dan callback terlambat.
 
-## Task 4 — Sandbox QA
+## Task 5 — Sandbox QA
 
 - [ ] Uji QRIS dan VA BCA/BRI/Mandiri/BSI dari create sampai settlement/callback.
 - [ ] Uji expiry, callback duplicate/late, amount mismatch, dan provider timeout.
 
-## Task 5 — Release readiness
+## Task 6 — Release readiness
 
 - [ ] Jalankan lint, typecheck, tests, build, dan rollback drill.
 - [ ] Pertahankan `PAYMENT_GATEWAY=mock` sebagai default sampai aktivasi produksi disetujui.
