@@ -12,6 +12,7 @@ const dokuEnvKeys = [
   'DOKU_QRIS_TERMINAL_ID',
   'DOKU_QRIS_POSTAL_CODE',
   'DOKU_VA_BANKS',
+  'DOKU_VA_PARTNER_SERVICE_IDS',
 ] as const;
 
 const originalEnv = new Map(dokuEnvKeys.map((key) => [key, process.env[key]]));
@@ -22,6 +23,7 @@ function setBaseDokuEnv(): void {
   process.env.DOKU_CLIENT_SECRET = 'client-secret';
   process.env.DOKU_MERCHANT_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\\nfixture\\n-----END PRIVATE KEY-----';
   process.env.DOKU_VA_BANKS = 'bca,bri,mandiri,bsi';
+  process.env.DOKU_VA_PARTNER_SERVICE_IDS = 'bca=190089,bri=139256,mandiri=861880,bsi=202020';
 }
 
 describe('DOKU configuration', () => {
@@ -44,6 +46,7 @@ describe('DOKU configuration', () => {
     const config = getDokuConfig();
 
     expect(config.vaBanks).toEqual(['bca', 'bri', 'mandiri', 'bsi']);
+    expect(config.vaPartnerServiceIds).toEqual({ bca: '190089', bri: '139256', mandiri: '861880', bsi: '202020' });
     expect(config.qris).toBeUndefined();
     expect(config.tokenUrl).toBe('https://api-sandbox.doku.com/authorization/v1/access-token/b2b');
     expect(config.channelId).toBe('H2H');

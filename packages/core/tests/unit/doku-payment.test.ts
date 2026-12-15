@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DokuPaymentGateway } from '../../src/modules/payments/gateways/doku';
 import type { DokuConfig } from '../../src/modules/payments/gateways/doku/config';
-import { buildDokuQrisRequest, normalizeDokuQrisResponse } from '../../src/modules/payments/gateways/doku/payment';
+import { buildDokuQrisRequest, buildDokuVaRequest, normalizeDokuQrisResponse, normalizeDokuVaResponse } from '../../src/modules/payments/gateways/doku/payment';
 import type { ChargeInput } from '../../src/modules/payments/gateways/types';
 
 const config = {
@@ -13,6 +13,7 @@ const config = {
   merchantPrivateKey: 'test-private-key',
   qris: { merchantId: 'merchant-123', terminalId: 'TERM01', postalCode: '12190', feeType: '1' },
   vaBanks: ['bca', 'bri', 'mandiri', 'bsi'],
+  vaPartnerServiceIds: { bca: '190089', bri: '139256', mandiri: '861880', bsi: '202020' },
   channelId: 'H2H',
 } satisfies DokuConfig;
 
@@ -59,6 +60,51 @@ describe('DOKU QRIS request contract', () => {
   it('rejects non-QRIS input and oversized partner references', () => {
     expect(() => buildDokuQrisRequest({ ...input, method: 'va' }, config)).toThrow();
     expect(() => buildDokuQrisRequest({ ...input, idempotencyKey: 'x'.repeat(65) }, config)).toThrow();
+  });
+});
+
+describe('DOKU VA DGPC request contract', () => {
+  it.each([
+    ['bca', 'VIRTUAL_ACCOUNT_BCA'],
+    ['bri', 'VIRTUAL_ACCOUNT_BRI'],
+    ['mandiri', 'VIRTUAL_ACCOUNT_BANK_MANDIRI'],
+    ['bsi', 'VIRTUAL_ACCOUNT_BSI'],
+  ] as const)('builds a closed-amount %s request using its DGPC BIN', (bank, channel) => {
+    const vaInput: ChargeInput = { ...input, method: 'va', channel, orderNo: 'ORD-VA-123' };
+    const request = buildDokuVaRequest(vaInput, config);
+    expect(request.partnerServiceId).toBe('  ' + config.vaPartnerServiceIds[bank]);
+    expect(request.customerNo).toMatch(/^[0-9]{20}$/);
+    expect(request.virtualAccountNo).toBe(request.partnerServiceId + request.customerNo);
+    expect(request).toMatchObject({
+      virtualAccountName: 'Pelanggan Test', trxId: 'ORD-VA-123',
+      totalAmount: { value: '125000.00', currency: 'IDR' },
+      additionalInfo: { channel }, virtualAccountTrxType: 'C',
+    });
+  });
+
+  it('normalizes the VA number and expiry', () => {
+    const vaInput: ChargeInput = { ...input, method: 'va', channel: 'bca' };
+    expect(normalizeDokuVaResponse({
+      responseCode: '2002700',
+      virtualAccountData: {
+        virtualAccountNo: '  190089123456789012345678',
+        expiredDate: '2026-12-15T10:10:00.000Z',
+        additionalInfo: { channel: 'VIRTUAL_ACCOUNT_BCA' },
+      },
+    }, vaInput)).toMatchObject({
+      gatewayRef: '190089123456789012345678',
+      reference: '190089123456789012345678',
+      payload: { provider: 'doku', channel: 'VIRTUAL_ACCOUNT_BCA' },
+    });
+  });
+
+  it('rejects missing bank, disabled bank, and invalid BIN', () => {
+    const vaInput: ChargeInput = { ...input, method: 'va', channel: 'bca' };
+    expect(() => buildDokuVaRequest({ ...vaInput, channel: undefined }, config)).toThrow();
+    expect(() => buildDokuVaRequest(vaInput, { ...config, vaBanks: ['bri'] })).toThrow();
+    expect(() => buildDokuVaRequest(vaInput, {
+      ...config, vaPartnerServiceIds: { ...config.vaPartnerServiceIds, bca: 'not-a-bin' },
+    })).toThrow();
   });
 });
 

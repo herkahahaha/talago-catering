@@ -3,16 +3,16 @@ import { AppError } from '../../../../lib/ids';
 import type { PaymentGateway, ChargeInput, ChargeResult } from '../types';
 import { getDokuConfig, type DokuConfig } from './config';
 import { DokuHttpClient } from './client';
-import { buildDokuQrisRequest, DOKU_QRIS_CREATE_ENDPOINT, normalizeDokuQrisResponse } from './payment';
-import type { DokuQrisResponse } from './payment';
+import {
+  buildDokuQrisRequest, buildDokuVaRequest, DOKU_QRIS_CREATE_ENDPOINT, DOKU_VA_CREATE_ENDPOINT,
+  normalizeDokuQrisResponse, normalizeDokuVaResponse,
+} from './payment';
+import type { DokuQrisResponse, DokuVaResponse } from './payment';
 import { createTransactionSignature, serializeDokuRequestBody } from './signature';
 import { DokuTokenProvider } from './token';
 
 export interface DokuPaymentGatewayOptions {
-  config?: DokuConfig;
-  fetchImplementation?: typeof fetch;
-  now?: () => Date;
-  createExternalId?: () => string;
+  config?: DokuConfig; fetchImplementation?: typeof fetch; now?: () => Date; createExternalId?: () => string;
 }
 
 export class DokuPaymentGateway implements PaymentGateway {
@@ -32,56 +32,41 @@ export class DokuPaymentGateway implements PaymentGateway {
     });
     this.tokenProvider = new DokuTokenProvider({ config: this.config, httpClient: this.httpClient });
     this.now = options.now ?? (() => new Date());
-    this.createExternalId =
-      options.createExternalId ?? (() => `${Date.now()}${randomInt(100_000, 999_999)}`);
+    this.createExternalId = options.createExternalId ?? (() => String(Date.now()) + String(randomInt(100_000, 999_999)));
     this.capabilities = {
-      // Do not expose a live method until its notification verification and lifecycle are implemented.
-      methods: [],
-      supportsRefund: false,
-      supportsInquiry: false,
-      supportsWebhook: false,
-      supportsIdempotency: false,
+      methods: [], supportsRefund: false, supportsInquiry: false,
+      supportsWebhook: false, supportsIdempotency: false,
     };
   }
 
   async createCharge(input: ChargeInput): Promise<ChargeResult> {
-    if (input.method !== 'qris' || !this.config.qris) {
-      throw new AppError('PAYMENT_ERROR', 'Metode pembayaran DOKU belum dikonfigurasi atau belum didukung.');
-    }
-
+    if (input.method === 'qris' && !this.config.qris) throw new AppError('PAYMENT_ERROR', 'Konfigurasi QRIS DOKU belum lengkap.');
+    if (input.method !== 'qris' && input.method !== 'va') throw new AppError('PAYMENT_ERROR', 'Metode pembayaran DOKU belum didukung.');
     try {
+      const endpoint = input.method === 'qris' ? DOKU_QRIS_CREATE_ENDPOINT : DOKU_VA_CREATE_ENDPOINT;
+      const request = input.method === 'qris' ? buildDokuQrisRequest(input, this.config) : buildDokuVaRequest(input, this.config);
       const timestamp = this.now().toISOString();
       const accessToken = await this.tokenProvider.getAccessToken();
-      const body = serializeDokuRequestBody(buildDokuQrisRequest(input, this.config));
+      const body = serializeDokuRequestBody(request);
       const signature = createTransactionSignature({
-        method: 'POST',
-        endpoint: DOKU_QRIS_CREATE_ENDPOINT,
-        accessToken,
-        body,
-        timestamp,
-        clientSecret: this.config.clientSecret,
+        method: 'POST', endpoint, accessToken, body, timestamp, clientSecret: this.config.clientSecret,
       });
-      const response = await this.httpClient.request<DokuQrisResponse>(DOKU_QRIS_CREATE_ENDPOINT, {
+      const response = await this.httpClient.request<DokuQrisResponse | DokuVaResponse>(endpoint, {
         method: 'POST',
         headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${accessToken}`,
-          'x-partner-id': this.config.clientId,
-          'x-external-id': this.createExternalId(),
-          'x-timestamp': timestamp,
-          'x-signature': signature,
-          'channel-id': this.config.channelId,
+          'content-type': 'application/json', authorization: 'Bearer ' + accessToken,
+          'x-partner-id': this.config.clientId, 'x-external-id': this.createExternalId(),
+          'x-timestamp': timestamp, 'x-signature': signature, 'channel-id': this.config.channelId,
         },
         body,
       });
-
-      return normalizeDokuQrisResponse(response, input);
+      return input.method === 'qris'
+        ? normalizeDokuQrisResponse(response as DokuQrisResponse, input)
+        : normalizeDokuVaResponse(response as DokuVaResponse, input);
     } catch {
-      throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal membuat tagihan QRIS.');
+      throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal membuat tagihan ' + input.method.toUpperCase() + '.');
     }
   }
 
-  verifyWebhook(_rawBody: string, _signature: string | null): boolean {
-    return false;
-  }
+  verifyWebhook(_rawBody: string, _signature: string | null): boolean { return false; }
 }

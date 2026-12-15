@@ -17,6 +17,7 @@ const dokuConfigSchema = z.object({
     feeType: z.literal('1'),
   }).optional(),
   vaBanks: z.array(dokuBankSchema).min(1),
+  vaPartnerServiceIds: z.record(z.string(), z.string()),
   channelId: z.literal('H2H'),
 });
 
@@ -53,6 +54,20 @@ export function getDokuConfig(): DokuConfig {
     throw new Error(`Bank VA DOKU tidak didukung: ${unsupportedBanks.join(', ')}. Pilihan: ${DOKU_SUPPORTED_VA_BANKS.join(', ')}.`);
   }
 
+  const vaPartnerServiceIds: Record<string, string> = {};
+  for (const entry of env.DOKU_VA_PARTNER_SERVICE_IDS.split(',').map((value) => value.trim()).filter(Boolean)) {
+    const separator = entry.indexOf('=');
+    const bank = entry.slice(0, separator).trim().toLowerCase();
+    const bin = entry.slice(separator + 1).trim();
+    if (separator < 1 || !DOKU_SUPPORTED_VA_BANKS.includes(bank as (typeof DOKU_SUPPORTED_VA_BANKS)[number]) || !/^[0-9]{1,8}$/.test(bin)) {
+      throw new Error('Format DOKU_VA_PARTNER_SERVICE_IDS tidak valid; gunakan bank=BIN dipisahkan koma.');
+    }
+    if (vaPartnerServiceIds[bank]) throw new Error('Partner Service ID DOKU duplikat untuk bank ' + bank + '.');
+    vaPartnerServiceIds[bank] = bin;
+  }
+  const missingVaBins = vaBanks.filter((bank) => !vaPartnerServiceIds[bank]);
+  if (missingVaBins.length) throw new Error('Partner Service ID DOKU belum dikonfigurasi untuk: ' + missingVaBins.join(', ') + '.');
+
   const parsed = dokuConfigSchema.safeParse({
     apiBaseUrl: env.DOKU_API_BASE_URL,
     tokenUrl: env.DOKU_TOKEN_URL ?? `${env.DOKU_API_BASE_URL.replace(/\/$/, '')}/authorization/v1/access-token/b2b`,
@@ -66,6 +81,7 @@ export function getDokuConfig(): DokuConfig {
       feeType: '1',
     } : undefined,
     vaBanks,
+    vaPartnerServiceIds,
     channelId: 'H2H',
   });
   if (!parsed.success) {
