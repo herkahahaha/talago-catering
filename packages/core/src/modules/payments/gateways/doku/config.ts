@@ -37,7 +37,9 @@ export function getDokuConfig(): DokuConfig {
     .map(([name]) => name);
   if (missing.length) throw new Error(`Konfigurasi DOKU belum lengkap: ${missing.join(', ')}`);
 
-  const merchantPrivateKey = env.DOKU_MERCHANT_PRIVATE_KEY!.replace(/\\r?\\n/g, '\n');
+  const merchantPrivateKey = env.DOKU_MERCHANT_PRIVATE_KEY!
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n');
   if (!merchantPrivateKey.includes('-----BEGIN') || !merchantPrivateKey.includes('PRIVATE KEY-----')) {
     throw new Error('DOKU_MERCHANT_PRIVATE_KEY harus berisi PEM private key merchant.');
   }
