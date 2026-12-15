@@ -61,7 +61,7 @@ export class DokuHttpClient {
         headers,
         signal,
       });
-    } catch (error) {
+    } catch {
       if (signal.aborted) {
         throw new DokuHttpError('Request ke DOKU timeout atau dibatalkan.', 0, undefined, context.requestId);
       }
