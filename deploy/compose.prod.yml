@@ -52,7 +52,6 @@ services:
       dockerfile: deploy/Dockerfile.api
     env_file:
       - env/.env.production
-      - env/.env.production.doku
     environment:
       ROLE: web
     ports:

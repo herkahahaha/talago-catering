@@ -69,7 +69,6 @@ services:
       dockerfile: deploy/Dockerfile.api
     env_file:
       - env/.env.staging
-      - env/.env.staging.doku
     environment:
       ROLE: web
     ports:
