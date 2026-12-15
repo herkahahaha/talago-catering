@@ -78,7 +78,7 @@ describe('DOKU VA DGPC request contract', () => {
     expect(request).toMatchObject({
       virtualAccountName: 'Pelanggan Test', trxId: 'ORD-VA-123',
       totalAmount: { value: '125000.00', currency: 'IDR' },
-      additionalInfo: { channel }, virtualAccountTrxType: 'C',
+      additionalInfo: { channel: dokuChannel }, virtualAccountTrxType: 'C',
     });
   });
 
