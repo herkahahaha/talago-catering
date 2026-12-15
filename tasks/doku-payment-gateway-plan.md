@@ -74,10 +74,11 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 
 ## Phase 3 — Webhook dan lifecycle
 
-- [ ] Tetapkan route/header notification sesuai kontrak merchant.
-- [ ] Verifikasi signature dengan raw body dan header asli.
-- [ ] Normalisasikan event; amount/reference matching dan dedupe sebelum transisi status.
-- [ ] Tambahkan inquiry/reconciliation bila tersedia.
+- [x] Route webhook menerima header SNAP DOKU dan meneruskan method + exact request path ke adapter.
+- [x] Verifikasi notification signature SNAP DGPC VA v1.1 dengan HMAC-SHA512, access token dari Authorization, X-TIMESTAMP, X-PARTNER-ID, X-EXTERNAL-ID, CHANNEL-ID, serta request path URL merchant.
+- [x] Normalisasi VA payment notification menjadi event domain-neutral; gunakan pipeline existing untuk dedupe, amount/reference matching, audit, dan state transition.
+- [ ] Konfirmasi format notifikasi QRIS. QRIS SNAP menyediakan Query QRIS endpoint, tetapi kontrak HTTP callback QRIS belum dibuktikan untuk provisioning merchant ini.
+- [ ] Implementasikan inquiry/reconciliation untuk QRIS dan VA guna memulihkan outcome create-charge yang timeout/unknown sebelum retry.
 
 ## Phase 4 — Sandbox QA
 
@@ -90,3 +91,12 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [ ] Jalankan lint, typecheck, tests, dan build aplikasi terdampak.
 - [ ] Uji rollback ke mock tanpa menghapus payment historis.
 - [ ] Ubah ADR ke Diterima hanya setelah sandbox dan keputusan terbuka selesai.
+
+
+### Catatan webhook VA yang sudah diimplementasikan
+
+- Payload callback DGPC v1.1 membawa `virtualAccountNo` dan `paidAmount`; event pembayaran valid dinormalisasi sebagai `settled`.
+- `X-EXTERNAL-ID` callback dipakai sebagai event ID idempoten. Gateway reference dicocokkan dengan nomor VA yang disimpan pada payment.
+- Merchant notification URL harus dikonfigurasi ke route API yang sebenarnya. DOKU memasukkan path URL merchant tersebut ke string signature; jangan hardcode path endpoint DOKU.
+- Response sukses merchant: `2002500` / `Success`.
+- QRIS tetap nonaktif sampai mekanisme callback atau query-based reconciliation disepakati dan diuji pada sandbox.
