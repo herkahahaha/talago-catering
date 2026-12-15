@@ -1,5 +1,5 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
-import type { OrderAvailableActionsDto } from '@catering/contracts';
+import type { OrderAvailableActionsDto, PaymentMethod } from '@catering/contracts';
 import { apiFetch, ClientError } from '../lib/client';
 import { countdown } from '../lib/format';
 
@@ -14,6 +14,7 @@ interface Props {
   /** Otorisasi UX dari server; endpoint tetap memvalidasi ulang state. */
   availableActions: OrderAvailableActionsDto;
   orderNo: string;
+  paymentMethod: PaymentMethod | null;
 }
 
 export default function OrderStatusActions(props: Props) {
@@ -21,6 +22,7 @@ export default function OrderStatusActions(props: Props) {
   const [error, setError] = createSignal<string | null>(null);
   const [holdRemaining, setHoldRemaining] = createSignal(countdown(props.holdExpiresAt));
   const [paymentRemaining, setPaymentRemaining] = createSignal(countdown(props.paymentExpiresAt));
+  const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bca');
 
   onMount(() => {
     const timer = window.setInterval(() => {
@@ -54,7 +56,10 @@ export default function OrderStatusActions(props: Props) {
     try {
       await apiFetch(`/orders/${props.orderId}/payment-retry?token=${encodeURIComponent(props.token)}`, {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          ...(props.paymentMethod ? { method: props.paymentMethod } : {}),
+          ...(props.paymentMethod === 'va' ? { vaBank: vaBank() } : {}),
+        }),
       });
       window.location.reload();
     } catch (err) {
@@ -107,6 +112,18 @@ export default function OrderStatusActions(props: Props) {
         >
           {busy() === 'pay' ? 'Memproses…' : 'Simulasikan pembayaran (mode uji)'}
         </button>
+      </Show>
+
+      <Show when={canRegenerate() && props.paymentMethod === 'va'}>
+        <label style="display: grid; gap: 0.35rem">
+          <span class="tiny">Bank Virtual Account</span>
+          <select class="select" value={vaBank()} onChange={(event) => setVaBank(event.currentTarget.value as 'bca' | 'bri' | 'mandiri' | 'bsi')}>
+            <option value="bca">BCA</option>
+            <option value="bri">BRI</option>
+            <option value="mandiri">Mandiri</option>
+            <option value="bsi">BSI</option>
+          </select>
+        </label>
       </Show>
 
       <Show when={canRegenerate()}>
