@@ -12,14 +12,15 @@ Branch: `feat/doku-payment-gateway`
 - [x] Tambahkan contoh konfigurasi sandbox dan production tanpa secret.
 - [x] Tambahkan input pemilihan bank VA dan validasi allowlist pada checkout; simpan channel ke outbox.
 - [x] Pastikan customer name diteruskan ke `ChargeInput`.
-- [ ] Implementasikan adapter DOKU setelah seluruh request/response contract diverifikasi.
-- [ ] Dapatkan Partner Service ID / BIN DGPC per bank dari DOKU (BCA, BRI, Mandiri, BSI); `merchant_prefix` bukan penggantinya.
+- [x] Terima BIN DGPC dari merchant: BCA 190089, BRI 139256, Mandiri 861880, BSI 202020.
+- [x] Implementasikan request builder/response normalization VA DGPC per bank; aktivasi tetap menunggu webhook.
 
 ## Task 2 — Automated testing (terpisah dari Mock Gateway)
 
 - [x] Unit tests signature/config/token tanpa network, database, credential nyata, atau MockPaymentGateway.
 - [x] Unit tests injectable HTTP transport menggunakan fetch fixture.
-- [x] Adapter integration test QRIS dengan injectable HTTP transport dan deterministic fixtures. VA adapter tests menyusul setelah request contract/BIN bank dikonfirmasi.
+- [x] Adapter integration test QRIS dengan injectable HTTP transport dan deterministic fixtures.
+- [x] Unit contract tests VA DGPC empat bank, BIN padding, channel mapping, serta response normalization.
 - [ ] Signature tests memakai fixed cryptographic vectors/key pair.
 - [ ] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi.
 - [ ] Sandbox suite opt-in dan terpisah dari default test command.
@@ -29,7 +30,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Implementasikan B2B token acquisition, RSA-SHA256 signature, expiry-aware cache, dan concurrent request deduplication.
 - [x] Implementasikan SNAP transaction HMAC-SHA512 signature primitive dengan fixed test vector.
 - [x] Integrasikan endpoint-specific headers dan transaction signing ke request builder untuk QRIS SNAP.
-- [ ] Implementasikan VA DGPC per bank. Dynamic QRIS adapter sudah diimplementasikan; sandbox belum diverifikasi.
+- [x] Implementasikan VA DGPC per bank dengan shared SNAP signing/transport; capability tetap disabled sampai webhook siap.
 - [x] Tambahkan credential DOKU ke env file staging/production yang sudah ada tanpa membuat file credential terpisah.
 - [ ] Tambahkan timeout, correlation ID, error mapping, sanitasi log, dan idempotency.
 - [ ] Simpan hanya provider response yang sudah disanitasi.

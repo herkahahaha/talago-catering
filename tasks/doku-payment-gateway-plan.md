@@ -32,8 +32,8 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [x] Sediakan sandbox/production base URL, token URL override, client ID, client secret, merchant private key, QRIS merchant fields, dan VA bank allowlist dalam env file yang sudah ada.
 - [x] Tambahkan input pemilihan bank VA yang provider-neutral dan validasi server-side; bank pilihan dipersist ke outbox untuk retry.
 - [x] Pastikan customer name diteruskan ke `ChargeInput` dari data order/customer yang benar, termasuk retry dan admin order.
-- [ ] Implementasikan adapter setelah request/response dan webhook contract diverifikasi.
-- [ ] Konfirmasi Partner Service ID / BIN DGPC per bank dari DOKU; nilainya tidak boleh diambil dari `merchant_prefix`.
+- [x] Konfirmasi Partner Service ID / BIN DGPC dari merchant: BCA 190089, BRI 139256, Mandiri 861880, BSI 202020.
+- [x] Implementasikan request builder, response normalization, dan signed transport VA DGPC v1.1; webhook/lifecycle tetap menjadi blocker aktivasi.
 - [x] Simpan credential DOKU pada env file staging/production yang sama dengan konfigurasi aplikasi; tidak ada env file DOKU terpisah.
 
 ## Konfigurasi credential
@@ -49,6 +49,7 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 | `DOKU_QRIS_TERMINAL_ID` | Terminal ID QRIS |
 | `DOKU_QRIS_POSTAL_CODE` | Postal code untuk request QRIS |
 | `DOKU_VA_BANKS` | Allowlist internal bank VA: bca,bri,mandiri,bsi |
+| `DOKU_VA_PARTNER_SERVICE_IDS` | Mapping BIN DGPC: `bca=190089,bri=139256,mandiri=861880,bsi=202020` |
 
 DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint pada scope Direct API SNAP yang menggunakannya. DOKU Public Key/notification verification key juga belum dipakai sampai format signature notifikasi merchant diverifikasi. Merchant Public Key adalah pasangan publik dari private key merchant; private key tidak boleh dikirim ke DOKU atau disimpan di Git.
 
@@ -66,8 +67,8 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [x] Implementasikan B2B token acquisition (RSA-SHA256, cache expiry, concurrent request deduplication).
 - [x] Implementasikan SNAP transaction HMAC-SHA512 signing primitive dan deterministic signature test vector.
 - [x] Sediakan injectable HTTP transport dengan timeout dan error sanitization.
-- [x] Implementasikan endpoint-specific request signing/headers untuk QRIS SNAP; VA masih menunggu provisioning BIN dan adapter bank.
-- [ ] Implementasikan VA DGPC per bank. QRIS request builder, response normalization, dan adapter sudah tersedia; capability tetap nonaktif sampai webhook verification/lifecycle siap dan sandbox diverifikasi.
+- [x] Implementasikan endpoint-specific request signing/headers untuk QRIS SNAP dan VA DGPC v1.1; adapter tests memakai HTTP fixtures.
+- [x] Implementasikan VA DGPC per bank; capability tetap nonaktif sampai webhook verification/lifecycle dan sandbox diverifikasi.
 - [ ] Tambahkan timeout, request ID, error mapping, dan sanitasi log.
 - [ ] Tangani timeout/unknown outcome agar retry tidak membuat charge ganda.
 

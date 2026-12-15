@@ -20,7 +20,7 @@ Kondisi baseline yang ditemukan pada `main`:
 - Webhook publik memakai kontrak generik `x-payment-signature` dan payload internal `WebhookPaymentInput`. Format header, signature, dan payload provider tidak boleh diasumsikan identik.
 - UI checkout dan halaman status sudah ada. Integrasi ini seharusnya mengubah backend dan kontrak seperlunya, bukan membangun checkout baru.
 
-Scaffold awal `payments/doku.ts` yang berisi endpoint dan signature asumtif telah dihapus. DOKU kini memiliki boundary terpisah di `gateways/doku/`; modul-modulnya masih berupa skeleton. Keputusan integrasi adalah DOKU Direct API SNAP: VA menggunakan DOKU Generated Payment Code (DGPC), sedangkan QRIS menggunakan dynamic QRIS generate. Bank yang masuk scope: BCA, BRI, Mandiri, dan BSI. ShopeePay/DANA ditunda.
+Scaffold awal `payments/doku.ts` yang berisi endpoint dan signature asumtif telah dihapus. DOKU kini memiliki boundary terpisah di `gateways/doku/`; QRIS SNAP dan VA DGPC request/transport sudah diimplementasikan, sedangkan webhook dan lifecycle masih menjadi blocker aktivasi. Keputusan integrasi adalah DOKU Direct API SNAP: VA menggunakan DOKU Generated Payment Code (DGPC), sedangkan QRIS menggunakan dynamic QRIS generate. Bank yang masuk scope: BCA, BRI, Mandiri, dan BSI. ShopeePay/DANA ditunda.
 
 ## 2. Tujuan dan non-goals
 
@@ -113,7 +113,7 @@ Aturan domain/regulasi (metode yang boleh digunakan, batas transaksi, kelengkapa
 ## 6. Keputusan terbuka sebelum implementasi selesai
 
 1. Merchant identifiers yang disediakan DOKU untuk QRIS (merchant ID dan terminal ID), serta data postal code yang akan dikirim.
-2. Partner Service ID / BIN DGPC untuk masing-masing bank VA (BCA, BRI, Mandiri, BSI). Nilainya wajib berasal dari provisioning DOKU; jangan disamakan dengan `merchant_prefix`.
+2. Partner Service ID / BIN DGPC diterima dari merchant: BCA `190089`, BRI `139256`, Mandiri `861880`, BSI `202020`. Nilai disimpan dalam `DOKU_VA_PARTNER_SERVICE_IDS`, bukan source code; request melakukan left-padding spasi sampai 8 karakter.
 3. Nilai channel/merchant configuration aktual untuk VA DGPC pada akun sandbox; request API memakai channel `H2H`, sedangkan acquirer/bank harus sesuai konfigurasi merchant.
 4. Credential/key material: client ID, client secret, private key/certificate untuk asymmetric B2B token, dan sandbox environment.
 5. Notification URL sandbox final yang diterima DOKU dan path yang akan dikonfigurasi pada dashboard.

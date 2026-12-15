@@ -157,3 +157,62 @@ describe('DOKU QRIS adapter transport', () => {
     });
   });
 });
+
+
+describe('DOKU VA adapter transport', () => {
+  it('requests a B2B token then sends a signed SNAP VA DGPC request', async () => {
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const privateKey = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const vaInput: ChargeInput = { ...input, method: 'va', channel: 'bca', orderNo: 'ORD-VA-123' };
+    const gateway = new DokuPaymentGateway({
+      config: { ...config, merchantPrivateKey: privateKey },
+      now: () => new Date('2026-12-15T10:00:00.000Z'),
+      createExternalId: () => '202612151000000002',
+      fetchImplementation: async (request, init = {}) => {
+        const url = String(request);
+        calls.push({ url, init });
+        if (url.endsWith('/authorization/v1/access-token/b2b')) {
+          return new Response(JSON.stringify({ accessToken: 'access-token-test', expiresIn: 900 }), {
+            status: 200, headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({
+          responseCode: '2002700',
+          virtualAccountData: {
+            partnerServiceId: '  190089',
+            customerNo: '12345678901234567890',
+            virtualAccountNo: '  19008912345678901234567890',
+            virtualAccountName: 'Pelanggan Test',
+            trxId: 'ORD-VA-123',
+            totalAmount: { value: '125000.00', currency: 'IDR' },
+            virtualAccountTrxType: 'C',
+            expiredDate: '2026-12-15T10:10:00.000Z',
+            additionalInfo: { channel: 'VIRTUAL_ACCOUNT_BCA' },
+          },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    });
+
+    const charge = await gateway.createCharge(vaInput);
+
+    expect(gateway.capabilities.methods).toEqual([]);
+    expect(charge.gatewayRef).toBe('19008912345678901234567890');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.url).toBe('https://api-sandbox.doku.com/virtual-accounts/bi-snap-va/v1.1/transfer-va/create-va');
+    const headers = new Headers(calls[1]?.init.headers);
+    expect(headers.get('authorization')).toBe('Bearer access-token-test');
+    expect(headers.get('x-partner-id')).toBe('client-id');
+    expect(headers.get('x-external-id')).toBe('202612151000000002');
+    expect(headers.get('x-signature')).toBeTruthy();
+    expect(headers.get('channel-id')).toBe('H2H');
+    expect(JSON.parse(String(calls[1]?.init.body))).toMatchObject({
+      partnerServiceId: '  190089',
+      customerNo: expect.stringMatching(/^[0-9]{20}$/),
+      virtualAccountNo: expect.stringMatching(/^  190089[0-9]{20}$/),
+      totalAmount: { value: '125000.00', currency: 'IDR' },
+      additionalInfo: { channel: 'VIRTUAL_ACCOUNT_BCA' },
+      virtualAccountTrxType: 'C',
+    });
+  });
+});
