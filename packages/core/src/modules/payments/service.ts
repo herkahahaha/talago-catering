@@ -237,6 +237,43 @@ async function performCharge(
     });
   } catch (error) {
     const message = safeChargeErrorMessage(error);
+    const outcomeUnknown =
+      paymentGateway.name === 'doku' &&
+      error instanceof AppError &&
+      error.details?.outcomeUnknown === true;
+
+    if (outcomeUnknown) {
+      await exec.transaction(async (tx) => {
+        await tx
+          .update(paymentChargeOutbox)
+          .set({
+            status: 'unknown',
+            lockedAt: null,
+            lastError: 'provider_outcome_unknown',
+            updatedAt: new Date(),
+          })
+          .where(eq(paymentChargeOutbox.id, outbox.id));
+        await recordAudit(tx, {
+          actor: { type: 'system', label: 'payment-lifecycle' },
+          entity: 'payment',
+          entityId: payment.id,
+          action: 'payment_charge_outcome_unknown',
+          after: {
+            orderNo: outbox.orderNo,
+            method: outbox.method,
+            amount: outbox.amount,
+            requestId: error.details?.requestId,
+          },
+        });
+      });
+      const [current] = await exec.select().from(payments).where(eq(payments.id, payment.id)).limit(1);
+      return {
+        outcome: 'in_progress',
+        payment: current ?? payment,
+        errorMessage: 'DOKU belum mengonfirmasi hasil pembuatan tagihan. Jangan ulangi charge; lakukan inquiry atau rekonsiliasi manual.',
+      };
+    }
+
     await exec.transaction(async (tx) => {
       await tx
         .update(payments)
@@ -349,6 +386,13 @@ export async function dispatchPaymentCharge(
         outcome: 'failed',
         payment,
         errorMessage: 'Pembuatan tagihan sebelumnya gagal. Silakan buat tagihan baru.',
+      };
+    }
+    if (outbox.status === 'unknown') {
+      return {
+        outcome: 'in_progress',
+        payment,
+        errorMessage: 'Hasil charge provider belum diketahui. Lakukan inquiry/reconciliation; charge tidak akan dikirim ulang otomatis.',
       };
     }
 
