@@ -113,11 +113,12 @@ Aturan domain/regulasi (metode yang boleh digunakan, batas transaksi, kelengkapa
 ## 6. Keputusan terbuka sebelum implementasi selesai
 
 1. Merchant identifiers yang disediakan DOKU untuk QRIS (merchant ID dan terminal ID), serta data postal code yang akan dikirim.
-2. Nilai channel/merchant configuration aktual untuk VA DGPC pada akun sandbox; request API memakai channel `H2H`, sedangkan acquirer/bank harus sesuai konfigurasi merchant.
-3. Credential/key material: client ID, client secret, private key/certificate untuk asymmetric B2B token, dan sandbox environment.
-4. Notification URL sandbox final yang diterima DOKU dan path yang akan dikonfigurasi pada dashboard.
-5. Status inquiry dan check-status endpoint yang tersedia untuk masing-masing metode; dipakai sebagai recovery bila callback terlambat/hilang.
-6. Detail data customer yang tersedia saat checkout (nama, nomor telepon, email) untuk memenuhi field provider yang wajib.
+2. Partner Service ID / BIN DGPC untuk masing-masing bank VA (BCA, BRI, Mandiri, BSI). Nilainya wajib berasal dari provisioning DOKU; jangan disamakan dengan `merchant_prefix`.
+3. Nilai channel/merchant configuration aktual untuk VA DGPC pada akun sandbox; request API memakai channel `H2H`, sedangkan acquirer/bank harus sesuai konfigurasi merchant.
+4. Credential/key material: client ID, client secret, private key/certificate untuk asymmetric B2B token, dan sandbox environment.
+5. Notification URL sandbox final yang diterima DOKU dan path yang akan dikonfigurasi pada dashboard.
+6. Status inquiry dan check-status endpoint yang tersedia untuk masing-masing metode; dipakai sebagai recovery bila callback terlambat/hilang.
+7. Detail data customer yang tersedia saat checkout (nama, nomor telepon, email) untuk memenuhi field provider yang wajib.
 
 ## 7. Migrasi dan kompatibilitas
 

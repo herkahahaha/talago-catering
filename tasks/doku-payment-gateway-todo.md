@@ -13,6 +13,7 @@ Branch: `feat/doku-payment-gateway`
 - [x] Tambahkan input pemilihan bank VA dan validasi allowlist pada checkout; simpan channel ke outbox.
 - [x] Pastikan customer name diteruskan ke `ChargeInput`.
 - [ ] Implementasikan adapter DOKU setelah seluruh request/response contract diverifikasi.
+- [ ] Dapatkan Partner Service ID / BIN DGPC per bank dari DOKU (BCA, BRI, Mandiri, BSI); `merchant_prefix` bukan penggantinya.
 
 ## Task 2 — Automated testing (terpisah dari Mock Gateway)
 

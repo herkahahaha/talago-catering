@@ -33,6 +33,7 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [x] Tambahkan input pemilihan bank VA yang provider-neutral dan validasi server-side; bank pilihan dipersist ke outbox untuk retry.
 - [x] Pastikan customer name diteruskan ke `ChargeInput` dari data order/customer yang benar, termasuk retry dan admin order.
 - [ ] Implementasikan adapter setelah request/response dan webhook contract diverifikasi.
+- [ ] Konfirmasi Partner Service ID / BIN DGPC per bank dari DOKU; nilainya tidak boleh diambil dari `merchant_prefix`.
 - [x] Simpan credential DOKU pada env file staging/production yang sama dengan konfigurasi aplikasi; tidak ada env file DOKU terpisah.
 
 ## Konfigurasi credential
