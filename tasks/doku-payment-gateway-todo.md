@@ -34,6 +34,11 @@ Branch: `feat/doku-payment-gateway`
 - [x] Tambahkan credential DOKU ke env file staging/production yang sudah ada tanpa membuat file credential terpisah.
 - [x] Tambahkan timeout transport (15 detik default, configurable untuk test), correlation ID via `X-EXTERNAL-ID`, dan error mapping dengan metadata provider yang disanitasi.
 - [ ] Verifikasi dukungan idempotency/inquiry DOKU untuk menangani timeout dengan outcome tidak diketahui; jangan retry create-charge secara otomatis sebelum kontraknya jelas.
+
+Catatan verifikasi kontrak:
+- QRIS Query tersedia di `/snap-adapter/b2b/v1.0/qr/qr-mpm-query`, tetapi membutuhkan `originalReferenceNo` dari response create; belum cukup untuk memulihkan timeout sebelum reference diterima.
+- VA Check Status terdokumentasi di `/v1.0/transfer-va/status`, tetapi kompatibilitas dengan DGPC v1.1 dan keempat bank merchant belum dikonfirmasi.
+- Belum ada jaminan idempotency provider yang terverifikasi. Tetap non-idempotent dan jangan retry create otomatis.
 - [x] Simpan hanya provider response yang sudah disanitasi; adapter hanya memetakan field yang diperlukan dan tidak menyimpan raw response.
 
 ## Task 4 — Webhook
