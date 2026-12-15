@@ -86,6 +86,31 @@ describe('regenerate payment attempt', () => {
     expect(after[0]!.status).toBe('pending');
   });
 
+  it('mengarantina unknown charge outcome dan memblokir retry/metode baru', async () => {
+    const created = await newQrisOrder('081234560105');
+    const [attempt] = await listPaymentsForOrder(ctx.db, created.order.id);
+    await ctx.db.execute(
+      sql`UPDATE payments SET charge_state = 'pending' WHERE id = ${attempt!.id}`,
+    );
+    await ctx.db.execute(
+      sql`UPDATE payment_charge_outbox SET status = 'unknown', locked_at = NULL WHERE payment_id = ${attempt!.id}`,
+    );
+
+    const dispatch = await dispatchPaymentCharge(ctx.db, attempt!.id);
+    expect(dispatch.outcome).toBe('in_progress');
+    expect(dispatch.errorMessage).toContain('tidak akan dikirim ulang otomatis');
+
+    await expect(retryOrderPayment(ctx.db, {
+      orderId: created.order.id,
+      method: 'va',
+      vaBank: 'bca',
+    })).rejects.toMatchObject({ code: 'INVALID_STATE' });
+
+    const attempts = await listPaymentsForOrder(ctx.db, created.order.id);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ status: 'pending', chargeState: 'pending' });
+  });
+
   it('menutup attempt kedaluwarsa dan menyimpan histori attempt lama', async () => {
     const created = await newQrisOrder('081234560102');
     const [first] = await listPaymentsForOrder(ctx.db, created.order.id);
