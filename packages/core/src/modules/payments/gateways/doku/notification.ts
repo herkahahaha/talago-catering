@@ -26,9 +26,18 @@ function parseDokuVaPaymentNotification(rawBody: string): DokuVaPaymentNotificat
 
   const virtualAccountNo = body.virtualAccountNo;
   const paidAmount = body.paidAmount;
+  const totalAmount = body.totalAmount;
   if (
+    typeof body.partnerServiceId !== 'string' ||
+    typeof body.customerNo !== 'string' ||
+    typeof body.virtualAccountName !== 'string' ||
+    typeof body.trxId !== 'string' ||
+    typeof body.paymentRequestId !== 'string' ||
     typeof virtualAccountNo !== 'string' ||
-    !virtualAccountNo.trim() ||
+    !/^\\d+$/.test(virtualAccountNo.trim()) ||
+    !isRecord(totalAmount) ||
+    typeof totalAmount.value !== 'string' ||
+    totalAmount.currency !== 'IDR' ||
     !isRecord(paidAmount) ||
     typeof paidAmount.value !== 'string' ||
     typeof paidAmount.currency !== 'string'
