@@ -113,7 +113,7 @@ Aturan domain/regulasi (metode yang boleh digunakan, batas transaksi, kelengkapa
 ## 6. Keputusan terbuka sebelum implementasi selesai
 
 1. Merchant identifiers yang disediakan DOKU untuk QRIS (merchant ID dan terminal ID), serta data postal code yang akan dikirim.
-2. Merchant BIN SNAP DGPC diterima dari merchant: BCA `190089` (Partner Service ID `19008`, Prefix Customer No `9`), BRI `139256` (`13925`, `6`), Mandiri `861880` (`86188`, `0`), BSI `202020` (`2020`, `20`; special case). Nilai disimpan dalam `DOKU_VA_MERCHANT_BINS`; digit terakhir dipisahkan menjadi Prefix Customer No dan Partner Service ID di-left-pad dengan spasi sampai 8 karakter.
+2. Merchant BIN SNAP DGPC diterima dari merchant: BCA `190089` (Partner Service ID `19008`, Prefix Customer No `9`), BRI `139256` (`13925`, `6`), Mandiri `861880` (`86188`, `0`), BSI `202020` (`2020`, `20`; special case). Nilai disimpan dalam `DOKU_VA_MERCHANT_BINS`; BCA/BRI/Mandiri memakai digit terakhir sebagai Prefix Customer No, sedangkan BSI memakai mapping khusus di atas. Partner Service ID di-left-pad dengan spasi sampai 8 karakter.
 3. Nilai channel/merchant configuration aktual untuk VA DGPC pada akun sandbox; request API memakai channel `H2H`, sedangkan acquirer/bank harus sesuai konfigurasi merchant.
 4. Credential/key material: client ID, client secret, private key/certificate untuk asymmetric B2B token, dan sandbox environment.
 5. Notification URL sandbox final yang diterima DOKU dan path yang akan dikonfigurasi pada dashboard.
