@@ -13,7 +13,7 @@ const config = {
   merchantPrivateKey: 'test-private-key',
   qris: { merchantId: 'merchant-123', terminalId: 'TERM01', postalCode: '12190', feeType: '1' },
   vaBanks: ['bca', 'bri', 'mandiri', 'bsi'],
-  vaPartnerServiceIds: { bca: '190089', bri: '139256', mandiri: '861880', bsi: '202020' },
+  vaMerchantBins: { bca: '190089', bri: '139256', mandiri: '861880', bsi: '202020' },
   channelId: 'H2H',
 } satisfies DokuConfig;
 
@@ -72,9 +72,10 @@ describe('DOKU VA DGPC request contract', () => {
   ] as const)('builds a closed-amount %s request using its DGPC BIN', (bank, dokuChannel) => {
     const vaInput: ChargeInput = { ...input, method: 'va', channel: bank, orderNo: 'ORD-VA-123' };
     const request = buildDokuVaRequest(vaInput, config);
-    expect(request.partnerServiceId).toBe('  ' + config.vaPartnerServiceIds[bank]);
-    expect(request.customerNo).toBe('0');
-    expect(request.virtualAccountNo).toBe(request.partnerServiceId + '0');
+    const merchantBin = config.vaMerchantBins[bank];
+    expect(request.partnerServiceId).toBe('   ' + merchantBin.slice(0, -1));
+    expect(request.customerNo).toBe(merchantBin.slice(-1));
+    expect(request.virtualAccountNo).toBe(request.partnerServiceId + merchantBin.slice(-1));
     expect(request).toMatchObject({
       virtualAccountName: 'Pelanggan Test', trxId: 'ORD-VA-123',
       totalAmount: { value: '125000.00', currency: 'IDR' },
@@ -103,7 +104,7 @@ describe('DOKU VA DGPC request contract', () => {
     expect(() => buildDokuVaRequest({ ...vaInput, channel: undefined }, config)).toThrow();
     expect(() => buildDokuVaRequest(vaInput, { ...config, vaBanks: ['bri'] })).toThrow();
     expect(() => buildDokuVaRequest(vaInput, {
-      ...config, vaPartnerServiceIds: { ...config.vaPartnerServiceIds, bca: 'not-a-bin' },
+      ...config, vaMerchantBins: { ...config.vaMerchantBins, bca: 'not-a-bin' },
     })).toThrow();
   });
 });
@@ -207,9 +208,9 @@ describe('DOKU VA adapter transport', () => {
     expect(headers.get('x-signature')).toBeTruthy();
     expect(headers.get('channel-id')).toBe('H2H');
     expect(JSON.parse(String(calls[1]?.init.body))).toMatchObject({
-      partnerServiceId: '  190089',
-      customerNo: '0',
-      virtualAccountNo: '  1900890',
+      partnerServiceId: '   19008',
+      customerNo: '9',
+      virtualAccountNo: '   190089',
       totalAmount: { value: '125000.00', currency: 'IDR' },
       additionalInfo: { channel: 'VIRTUAL_ACCOUNT_BCA' },
       virtualAccountTrxType: 'C',
