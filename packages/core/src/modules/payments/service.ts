@@ -500,14 +500,24 @@ export async function createPaymentForOrder(
     const latest = attempts[0] ?? null;
     const method = options.method ?? active?.method ?? latest?.method ?? 'qris';
     assertPaymentMethodAllowed(paymentGateway, method);
+    if (options.vaBank && method !== 'va') {
+      throw new AppError('VALIDATION_ERROR', 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.');
+    }
 
     if (active) {
-      if (!options.method || options.method === active.method) {
+      const [activeOutbox] = await tx
+        .select({ channel: paymentChargeOutbox.channel })
+        .from(paymentChargeOutbox)
+        .where(eq(paymentChargeOutbox.paymentId, active.id))
+        .limit(1);
+      const sameMethod = !options.method || options.method === active.method;
+      const sameChannel = !options.vaBank || options.vaBank === activeOutbox?.channel;
+      if (sameMethod && sameChannel) {
         return { paymentId: active.id };
       }
-      // Pengguna meminta metode lain. Tagihan lama wajib ditutup lebih dulu
+      // Pengguna meminta metode/bank lain. Tagihan lama wajib ditutup lebih dulu
       // agar tidak ada dua tagihan aktif.
-      await closePendingAttempt(tx, paymentGateway, active, 'payment_method_changed', {
+      await closePendingAttempt(tx, paymentGateway, active, 'payment_method_or_channel_changed', {
         requireProviderCancel: true,
       });
     }

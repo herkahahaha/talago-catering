@@ -52,6 +52,36 @@ async function settle(gatewayRef: string, amount: number, eventId = `evt-${crypt
 }
 
 describe('checkout tamu', () => {
+  it('menyimpan pilihan bank VA dan nama customer pada outbox charge', async () => {
+    const date = addDays(todayWib(), 39);
+    await ensureDay(ctx.db, date);
+    await configureDay(ctx, date, { maxRegular: 200 });
+    const session = await guestSession(ctx, '081300000039');
+    const created = await createGuestOrder(ctx.db, {
+      input: {
+        serviceDate: date,
+        items: [
+          { menuItemId: ctx.menu.ayam.id, portions: 30 },
+          { menuItemId: ctx.menu.nasi.id, portions: 20 },
+        ],
+        delivery: { address: { line: 'Jl. Tes No. 39', district: 'Sintang Kota' } },
+        paymentMethod: 'va',
+        vaBank: 'bca',
+        captchaToken: 'token-captcha-tes',
+        consent: true,
+      },
+      session,
+      idempotencyKey: `idem-${crypto.randomUUID()}`,
+      ctx: {},
+    });
+    const payment = await getLatestPaymentForOrder(ctx.db, created.order.id);
+    expect(payment).not.toBeNull();
+    const result = await ctx.db.execute(
+      sql`SELECT channel, customer_name FROM payment_charge_outbox WHERE payment_id = ${payment!.id}`,
+    );
+    expect(result.rows[0]).toMatchObject({ channel: 'bca', customer_name: 'Pelanggan Tes' });
+  });
+
   it('membuat order dengan hold, pembayaran, dan riwayat status', async () => {
     const date = addDays(todayWib(), 30);
     await ensureDay(ctx.db, date);
