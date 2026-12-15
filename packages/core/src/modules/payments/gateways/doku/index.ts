@@ -1,13 +1,14 @@
 import { randomInt } from 'node:crypto';
 import { AppError } from '../../../../lib/ids';
-import type { PaymentGateway, ChargeInput, ChargeResult, WebhookRequestContext, PaymentNotification } from '../types';
+import type { PaymentGateway, ChargeInput, ChargeResult, WebhookRequestContext, PaymentNotification, PaymentInquiryInput, PaymentInquiryResult } from '../types';
 import { getDokuConfig, type DokuConfig } from './config';
 import { DokuHttpClient, DokuHttpError } from './client';
 import {
-  buildDokuQrisRequest, buildDokuVaRequest, DOKU_QRIS_CREATE_ENDPOINT, DOKU_VA_CREATE_ENDPOINT,
-  normalizeDokuQrisResponse, normalizeDokuVaResponse,
+  buildDokuQrisRequest, buildDokuVaRequest, buildDokuQrisInquiryRequest,
+  DOKU_QRIS_CREATE_ENDPOINT, DOKU_QRIS_INQUIRY_ENDPOINT, DOKU_VA_CREATE_ENDPOINT,
+  normalizeDokuQrisResponse, normalizeDokuVaResponse, normalizeDokuQrisInquiryResponse,
 } from './payment';
-import type { DokuQrisResponse, DokuVaResponse } from './payment';
+import type { DokuQrisResponse, DokuVaResponse, DokuQrisInquiryResponse } from './payment';
 import { createTransactionSignature, serializeDokuRequestBody } from './signature';
 import { normalizeDokuVaPaymentNotification, verifyDokuVaNotificationSignature } from './notification';
 import { DokuTokenProvider } from './token';
@@ -97,6 +98,68 @@ export class DokuPaymentGateway implements PaymentGateway {
         'Gateway DOKU gagal membuat tagihan ' + input.method.toUpperCase() + '.',
         { cause: error },
       );
+    }
+  }
+
+  async inquireCharge(input: PaymentInquiryInput): Promise<PaymentInquiryResult> {
+    if (input.method !== 'qris') {
+      throw new AppError('PAYMENT_ERROR', 'Inquiry DOKU saat ini hanya tersedia untuk QRIS.');
+    }
+    if (!this.config.qris) {
+      throw new AppError('PAYMENT_ERROR', 'Konfigurasi QRIS DOKU belum lengkap.');
+    }
+    try {
+      const request = buildDokuQrisInquiryRequest({
+        gatewayRef: input.gatewayRef,
+        partnerReferenceNo: input.partnerReferenceNo,
+        merchantId: this.config.qris.merchantId,
+      });
+      const timestamp = this.now().toISOString();
+      const accessToken = await this.tokenProvider.getAccessToken();
+      const body = serializeDokuRequestBody(request);
+      const signature = createTransactionSignature({
+        method: 'POST',
+        endpoint: DOKU_QRIS_INQUIRY_ENDPOINT,
+        accessToken,
+        body,
+        timestamp,
+        clientSecret: this.config.clientSecret,
+      });
+      const requestId = this.createExternalId();
+      if (!requestId.trim() || requestId.length > 36) {
+        throw new AppError('PAYMENT_ERROR', 'ID korelasi inquiry DOKU tidak valid.');
+      }
+      const response = await this.httpClient.request<DokuQrisInquiryResponse>(DOKU_QRIS_INQUIRY_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + accessToken,
+          'x-partner-id': this.config.clientId,
+          'x-external-id': requestId,
+          'x-timestamp': timestamp,
+          'x-signature': signature,
+          'channel-id': this.config.channelId,
+        },
+        body,
+      }, { requestId });
+      return normalizeDokuQrisInquiryResponse(response, {
+        gatewayRef: input.gatewayRef,
+        partnerReferenceNo: input.partnerReferenceNo,
+        expectedAmount: input.expectedAmount,
+      });
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if (error instanceof DokuHttpError) {
+        throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal memeriksa status QRIS.', {
+          cause: error,
+          details: {
+            requestId: error.requestId,
+            providerStatus: error.status,
+            ...(error.providerCode ? { providerCode: error.providerCode } : {}),
+          },
+        });
+      }
+      throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal memeriksa status QRIS.', { cause: error });
     }
   }
 
