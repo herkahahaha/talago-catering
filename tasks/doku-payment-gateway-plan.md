@@ -32,7 +32,7 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 - [x] Sediakan sandbox/production base URL, token URL override, client ID, client secret, merchant private key, QRIS merchant fields, dan VA bank allowlist dalam env file yang sudah ada.
 - [x] Tambahkan input pemilihan bank VA yang provider-neutral dan validasi server-side; bank pilihan dipersist ke outbox untuk retry.
 - [x] Pastikan customer name diteruskan ke `ChargeInput` dari data order/customer yang benar, termasuk retry dan admin order.
-- [x] Konfirmasi Partner Service ID / BIN DGPC dari merchant: BCA 190089, BRI 139256, Mandiri 861880, BSI 202020.
+- [x] Konfirmasi Merchant BIN SNAP DGPC dari merchant: BCA 190089 (Partner Service ID 19008, prefix 9), BRI 139256 (13925, prefix 6), Mandiri 861880 (86188, prefix 0), BSI 202020 (20202, prefix 0).
 - [x] Implementasikan request builder, response normalization, dan signed transport VA DGPC v1.1; webhook/lifecycle tetap menjadi blocker aktivasi.
 - [x] Simpan credential DOKU pada env file staging/production yang sama dengan konfigurasi aplikasi; tidak ada env file DOKU terpisah.
 
@@ -49,13 +49,13 @@ Dokumen ini tidak menggantikan `tasks/plan.md` atau `tasks/todo.md` (Quotation â
 | `DOKU_QRIS_TERMINAL_ID` | Terminal ID QRIS |
 | `DOKU_QRIS_POSTAL_CODE` | Postal code untuk request QRIS |
 | `DOKU_VA_BANKS` | Allowlist internal bank VA: bca,bri,mandiri,bsi |
-| `DOKU_VA_PARTNER_SERVICE_IDS` | Mapping BIN DGPC: `bca=190089,bri=139256,mandiri=861880,bsi=202020` |
+| `DOKU_VA_MERCHANT_BINS` | Mapping Merchant BIN SNAP DGPC (digit terakhir adalah Prefix Customer No): `bca=190089,bri=139256,mandiri=861880,bsi=202020` |
 
 DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint pada scope Direct API SNAP yang menggunakannya. DOKU Public Key/notification verification key juga belum dipakai sampai format signature notifikasi merchant diverifikasi. Merchant Public Key adalah pasangan publik dari private key merchant; private key tidak boleh dikirim ke DOKU atau disimpan di Git.
 
 ## Testing strategy dan acceptance criteria
 
-- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Untuk DGPC, request mengirim `customerNo=0` sebagai sub-BIN/prefix; DOKU mengembalikan customerNo dan nomor VA final yang harus ditampilkan. Unit test request/response QRIS dan transport adapter dengan HTTP fixture sudah ditulis; eksekusi suite masih perlu diverifikasi. Eksekusi suite masih perlu diverifikasi lokal. Credential DOKU tetap mengikuti konvensi env file staging/production yang sudah ada.
+- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Untuk SNAP DGPC, Merchant BIN dipisah menjadi Partner Service ID (seluruh digit kecuali digit terakhir) dan Prefix Customer No (digit terakhir); Partner Service ID di-left-pad dengan spasi hingga 8 karakter. Unit test request/response QRIS dan transport adapter dengan HTTP fixture sudah ditulis; eksekusi suite masih perlu diverifikasi. Eksekusi suite masih perlu diverifikasi lokal. Credential DOKU tetap mengikuti konvensi env file staging/production yang sudah ada.
 - **Adapter integration tests** memakai injectable HTTP transport dan deterministic fixtures untuk request/response, timeout, error mapping, webhook verification, duplicate/invalid callback, amount/reference mismatch, dan reconciliation integration.
 - **Application lifecycle tests** tetap memakai Mock Gateway untuk membuktikan checkout, persistence, settlement, failure, expiry, dan idempotency pada domain aplikasi.
 - **Provider sandbox tests** opt-in dan terpisah, membutuhkan credential dan koneksi DOKU.
