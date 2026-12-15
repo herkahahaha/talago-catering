@@ -64,12 +64,12 @@ export function verifyDokuVaNotificationSignature(
     !Number.isFinite(Date.parse(timestamp)) ||
     partnerId !== input.clientId ||
     !externalId ||
-    !/^\\d{1,36}$/.test(externalId) ||
+    !/^\d{1,36}$/.test(externalId) ||
     channelId !== 'H2H' ||
     !authorization
   ) return false;
 
-  const accessToken = /^Bearer\\s+(.+)$/i.exec(authorization)?.[1]?.trim();
+  const accessToken = /^Bearer\s+(.+)$/i.exec(authorization)?.[1]?.trim();
   if (!accessToken) return false;
 
   const parsedBody = parseBody(rawBody);
@@ -97,10 +97,10 @@ export function normalizeDokuVaPaymentNotification(
 ): PaymentNotification {
   const body = parseDokuVaPaymentNotification(rawBody);
   const eventId = context?.headers['x-external-id'];
-  if (!body || !eventId || !/^\\d{1,36}$/.test(eventId)) {
+  if (!body || !eventId || !/^\d{1,36}$/.test(eventId)) {
     throw new Error('Payload notifikasi VA DOKU tidak lengkap.');
   }
-  if (body.paidAmount.currency !== 'IDR' || !/^\\d+(?:\\.00)?$/.test(body.paidAmount.value)) {
+  if (body.paidAmount.currency !== 'IDR' || !/^\d+(?:\.00)?$/.test(body.paidAmount.value)) {
     throw new Error('Nominal notifikasi VA DOKU tidak valid.');
   }
 
