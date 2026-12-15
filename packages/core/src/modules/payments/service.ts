@@ -224,6 +224,19 @@ async function closePendingAttempt(
 ): Promise<boolean> {
   if (attempt.status !== 'pending') return true;
 
+  const [existingOutbox] = await exec
+    .select({ status: paymentChargeOutbox.status })
+    .from(paymentChargeOutbox)
+    .where(eq(paymentChargeOutbox.paymentId, attempt.id))
+    .limit(1);
+  if (existingOutbox?.status === 'unknown') {
+    throw new AppError(
+      'INVALID_STATE',
+      'Hasil pembuatan tagihan belum diketahui dan belum boleh ditutup.',
+      { hint: 'Rekonsiliasi status provider terlebih dahulu sebelum mengganti metode atau membuat tagihan baru.' },
+    );
+  }
+
   // Charge yang belum dikonfirmasi provider tidak punya reference nyata untuk
   // dibatalkan. Cukup tandai outbox-nya berhenti agar tidak didispatch ulang.
   const providerChargeExists = attempt.chargeState === 'created';
