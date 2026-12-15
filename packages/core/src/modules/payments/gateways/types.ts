@@ -42,6 +42,20 @@ export interface PaymentNotification {
   paidAt?: string;
 }
 
+export interface PaymentInquiryInput {
+  method: PaymentMethod;
+  gatewayRef: string;
+  /** Original partner reference returned by the create request. */
+  partnerReferenceNo: string;
+  expectedAmount: number;
+}
+
+export interface PaymentInquiryResult {
+  status: 'settled' | 'pending' | 'refunded' | 'cancelled' | 'failed' | 'not_found';
+  amount?: number;
+  paidAt?: string;
+}
+
 export interface WebhookRequestContext {
   method: string;
   /** Exact request path received by the API, excluding query parameters. */
@@ -58,6 +72,8 @@ export interface PaymentGateway {
   readonly name: string;
   readonly capabilities: PaymentGatewayCapabilities;
   createCharge(input: ChargeInput): Promise<ChargeResult>;
+  /** Optional provider status inquiry. Unsupported payment methods must fail closed. */
+  inquireCharge?(input: PaymentInquiryInput): Promise<PaymentInquiryResult>;
   /**
    * Menutup tagihan yang masih aktif sebelum membuat attempt baru.
    * Opsional: adapter yang belum mendukung pembatalan harus dibiarkan
