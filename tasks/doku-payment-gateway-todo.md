@@ -46,7 +46,8 @@ Catatan verifikasi kontrak:
 - [x] Verifikasi signature notification SNAP DGPC VA v1.1 memakai body JSON yang di-minify sesuai kontrak DOKU, header asli, access token, method, dan request path aktual.
 - [x] Normalisasi callback VA (event ID dari `X-EXTERNAL-ID`, gateway reference dari `virtualAccountNo`, amount dari `paidAmount`) ke kontrak domain; gunakan pipeline dedupe, amount matching, audit, dan state transition yang sudah ada.
 - [x] Uji signature invalid, duplicate, unknown status/reference, dan callback terlambat melalui adapter unit tests serta application lifecycle tests dengan Mock Gateway.
-- [ ] Konfirmasi callback QRIS atau implementasikan proses reconciliation terjadwal/admin menggunakan QRIS Query. Query adapter sudah tersedia, tetapi belum dihubungkan ke state transition aplikasi; jangan aktifkan capability DOKU secara global sebelum seluruh channel memiliki lifecycle terverifikasi.
+- [x] Implementasikan QRIS Query bertanda tangan dan admin-triggered reconciliation melalui `POST /admin/payments/:id/reconcile`; hasil settled/failed masuk ke pipeline lifecycle yang sama dengan webhook.
+- [ ] Konfirmasi callback QRIS untuk provisioning merchant ini atau tambahkan reconciliation terjadwal. Jangan aktifkan capability DOKU secara global sebelum seluruh channel memiliki lifecycle terverifikasi.
 
 Catatan implementasi VA:
 - Endpoint merchant mengikuti URL yang dikonfigurasi di DOKU Dashboard. Signature memakai exact request path yang diterima API, bukan path endpoint API DOKU.
