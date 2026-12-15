@@ -107,7 +107,7 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 ### Inquiry/reconciliation contract findings
 
 - QRIS SNAP exposes Query QRIS at `POST /snap-adapter/b2b/v1.0/qr/qr-mpm-query`. Its documented request requires `originalReferenceNo`, `originalPartnerReferenceNo`, `serviceCode: "47"`, and `merchantId`; response status is returned through `latestTransactionStatus`. This can reconcile a charge after a successful create response, but does not by itself recover a create timeout if DOKU's `referenceNo` was never received.
-- DOKU's published VA Check Status API documents `POST /v1.0/transfer-va/status` with `partnerServiceId`, `customerNo`, and `virtualAccountNo`. Its documentation is older than the DGPC v1.1 create endpoint, so version/bank compatibility must be confirmed against this merchant's BCA/BRI/Mandiri/BSI provisioning before relying on it.
+- DOKU's SNAP VA Check Status API documents `POST /orders/v1.0/transfer-va/status` with `partnerServiceId`, `customerNo`, and `virtualAccountNo`; the BCA DGPC v1.1 guide explicitly points merchants to this Check Status API when notifications are missed. Its response uses bank-specific `virtualAccountData`, so paid/pending mapping and compatibility for this merchant's BCA/BRI/Mandiri/BSI provisioning still need sandbox validation.
 - No provider idempotency guarantee has been confirmed for the current QRIS/VA create endpoints. Keep `supportsIdempotency: false`; never retry an ambiguous create automatically. Inquiry support and an explicit manual-reconciliation state remain open.
 
 
