@@ -34,7 +34,7 @@ function parseDokuVaPaymentNotification(rawBody: string): DokuVaPaymentNotificat
     typeof body.trxId !== 'string' ||
     typeof body.paymentRequestId !== 'string' ||
     typeof virtualAccountNo !== 'string' ||
-    !/^\\d+$/.test(virtualAccountNo.trim()) ||
+    !/^\d+$/.test(virtualAccountNo.trim()) ||
     !isRecord(totalAmount) ||
     typeof totalAmount.value !== 'string' ||
     totalAmount.currency !== 'IDR' ||
