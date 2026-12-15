@@ -24,6 +24,7 @@ import {
   ensureDay,
   getAvailability,
   getEnv,
+  getPaymentGateway,
   getOrderDtoById,
   getOrderDtoByToken,
   getOrderRowByToken,
@@ -261,14 +262,33 @@ export function publicRoutes(): Hono<AppEnv> {
 
   routes.post('/webhooks/payment', async (c) => {
     const rawBody = await c.req.text();
-    const signature = c.req.header('x-payment-signature') ?? null;
-    const result = await handlePaymentWebhook(c.get('db'), { rawBody, signature });
+    const gateway = getPaymentGateway();
+    const signature = c.req.header('x-signature') ?? c.req.header('x-payment-signature') ?? null;
+    const result = await handlePaymentWebhook(c.get('db'), {
+      rawBody,
+      signature,
+      context: {
+        method: c.req.method,
+        path: c.req.path,
+        headers: {
+          'x-timestamp': c.req.header('x-timestamp'),
+          'x-partner-id': c.req.header('x-partner-id'),
+          'x-external-id': c.req.header('x-external-id'),
+          'channel-id': c.req.header('channel-id'),
+          authorization: c.req.header('authorization'),
+        },
+      },
+    });
     if (result.outcome === 'in_progress') {
       // Balasan non-2xx agar provider mengirim ulang; event sedang dipegang
       // proses lain dan tidak boleh diproses paralel.
       throw new AppError('INVALID_STATE', 'Event webhook sedang diproses.', {
         hint: 'Kirim ulang notifikasi beberapa saat lagi.',
       });
+    }
+    if (gateway.name === 'doku') {
+      // SNAP VA notification expects the provider-specific acknowledgement body.
+      return c.json({ responseCode: '2002500', responseMessage: 'Success' }, 200);
     }
     return ok(c, { received: true, outcome: result.outcome });
   });
