@@ -103,9 +103,11 @@ Catatan sandbox terakhir (16 Desember 2026): acceptance test memakai minimum amo
 
 ### Catatan webhook VA yang sudah diimplementasikan
 
-- Payload callback DGPC v1.1 membawa `virtualAccountNo` dan `paidAmount`; event pembayaran valid dinormalisasi sebagai `settled`.
+- Payload callback DGPC v1.1 membawa `partnerServiceId`, `customerNo`, `virtualAccountNo`, `virtualAccountName`, `trxId`, `paymentRequestId`, dan `paidAmount`. `totalAmount` bukan field wajib pada schema notification BCA v1.1; amount domain diambil dari `paidAmount`.
 - `X-EXTERNAL-ID` callback dipakai sebagai event ID idempoten. Gateway reference dicocokkan dengan nomor VA yang disimpan pada payment.
-- Merchant notification URL harus dikonfigurasi ke route API yang sebenarnya. DOKU memasukkan path URL merchant tersebut ke string signature; jangan hardcode path endpoint DOKU.
+- Merchant notification URL harus dikonfigurasi ke route API yang sebenarnya: `/api/v1/webhooks/payment`. DOKU memasukkan path URL merchant tersebut ke string signature; jangan hardcode path endpoint DOKU.
+- ACK VA SNAP v1.1 mengembalikan HTTP 200, `responseCode: "2002500"`, `responseMessage: "Success"`, dan `virtualAccountData` yang meng-echo partnerServiceId, customerNo, virtualAccountNo, virtualAccountName, paymentRequestId, dan paidAmount.
+- Unit test signature sebelumnya memakai path fixture yang tidak cocok dengan route Hono ter-mount; fixture diperbaiki. Test payload kini mengikuti schema callback BCA v1.1 tanpa mewajibkan `totalAmount`. Rerun lint/typecheck/test masih pending karena environment kerja ini tidak memiliki clone lokal dan koneksi GitHub langsung gagal.
 - Response sukses merchant: `2002500` / `Success`.
 - QRIS tetap nonaktif sampai mekanisme callback atau query-based reconciliation disepakati dan diuji pada sandbox.
 
