@@ -59,11 +59,12 @@ Catatan implementasi VA:
 
 ## Task 5 — Sandbox QA
 
-- [ ] Rerun opt-in sandbox suite setelah perubahan minimum amount IDR 10.000 dan koreksi regex terakhir (`fb0d23be24`); suite sebelumnya pernah lulus sebelum perubahan tersebut. QRIS berjalan hanya jika konfigurasi merchant QRIS tersedia. Settlement/callback tetap perlu diuji manual di dashboard sandbox.
-- [ ] Uji end-to-end pembayaran dari dashboard DOKU: webhook delivery, settlement, expiry, callback duplicate/late, amount mismatch, invalid signature, dan provider timeout.
+- [x] Rerun opt-in sandbox suite setelah minimum amount IDR 10.000 dan koreksi regex (`fb0d23be24`): 4 VA tests passed (BCA/BRI/Mandiri/BSI), 1 QRIS test skipped, 0 failed. Keempat VA create terdeteksi di dashboard DOKU Sandbox.
+- [ ] Aktifkan/konfigurasikan QRIS sandbox lalu rerun QRIS create + inquiry; saat rerun terakhir test QRIS masih skipped.
+- [ ] Simulasikan pembayaran aktual dari dashboard DOKU dan verifikasi webhook delivery serta settlement; lanjutkan expiry, callback duplicate/late, amount mismatch, invalid signature, dan provider timeout. Dashboard baru mengonfirmasi VA create, belum pembayaran/settlement.
 - [ ] Uji unknown create outcome end-to-end: outbox quarantine, block retry/metode baru, admin QRIS inquiry, settlement atau hasil not_found.
 
-Catatan verifikasi terakhir (16 Desember 2026): `DOKU_CLIENT_ID`, secret, private key, dan base URL tidak otomatis tersedia pada proses Node saat test mode berjalan. Load `deploy/env/.env.staging` ke shell sebelum menjalankan sandbox suite. Error `4017300 Unknown Client` yang sempat muncul berasal dari environment kosong, bukan nominal transaksi. Regex VA terakhir sudah dikoreksi ke `/^\d+$/` pada commit `fb0d23be24`; rerun setelah commit tersebut belum dikonfirmasi.
+Catatan verifikasi terakhir (16 Desember 2026): `DOKU_CLIENT_ID`, secret, private key, dan base URL tidak otomatis tersedia pada proses Node saat test mode berjalan. Load `deploy/env/.env.staging` ke shell sebelum menjalankan sandbox suite. Error `4017300 Unknown Client` yang sempat muncul berasal dari environment kosong, bukan nominal transaksi. Regex VA terakhir sudah dikoreksi ke `/^\d+$/` pada commit `fb0d23be24`; rerun terbaru telah dikonfirmasi: 4 VA passed, 1 QRIS skipped, 0 failed; semua VA create terlihat di dashboard DOKU Sandbox.
 
 ## Task 6 — Release readiness
 
