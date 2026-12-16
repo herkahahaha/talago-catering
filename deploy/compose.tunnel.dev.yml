@@ -1,45 +1,46 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Named Cloudflare Tunnel untuk DEVELOPMENT.
+#
+# Tunnel dikelola dari Cloudflare Dashboard (remote-managed). Buat Public
+# Hostname routes di dashboard dengan target service internal Compose:
+#   api.example.com       -> http://api:3000
+#   app.example.com       -> http://web:4321
+#   dashboard.example.com -> http://dashboard:3001
+#
+# Token disimpan di deploy/env/.env.development (jangan di-commit).
+#
+#   docker compose --env-file deploy/env/.env.development \
+#     -f deploy/compose.dev.yml -f deploy/compose.tunnel.dev.yml \
+#     --profile tunnel up -d --build
+#
+# Paksa HTTP/2 agar koneksi ke Cloudflare Edge memakai TCP 7844, bukan QUIC/UDP.
+# ─────────────────────────────────────────────────────────────────────────────
+
 services:
-  cloudflared-web:
+  cloudflared:
     image: cloudflare/cloudflared:latest
     command:
       - tunnel
       - --no-autoupdate
-      - --url
-      - http://web:4321
-    profiles: ['tunnel']
-    depends_on:
-      web:
-        condition: service_started
-    restart: unless-stopped
-    networks:
-      - default
-
-  cloudflared-dashboard:
-    image: cloudflare/cloudflared:latest
-    command:
-      - tunnel
-      - --no-autoupdate
-      - --url
-      - http://dashboard:3001
-    profiles: ['tunnel']
-    depends_on:
-      dashboard:
-        condition: service_started
-    restart: unless-stopped
-    networks:
-      - default
-
-  cloudflared-api:
-    image: cloudflare/cloudflared:latest
-    command:
-      - tunnel
-      - --no-autoupdate
-      - --url
-      - http://api:3000
+      - --protocol
+      - http2
+      - run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARED_TUNNEL_TOKEN:?CLOUDFLARED_TUNNEL_TOKEN wajib diisi di deploy/env/.env.development}
     profiles: ['tunnel']
     depends_on:
       api:
         condition: service_started
+      web:
+        condition: service_started
+      dashboard:
+        condition: service_started
     restart: unless-stopped
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
     networks:
       - default
