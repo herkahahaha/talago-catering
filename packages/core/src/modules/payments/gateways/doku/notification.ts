@@ -2,7 +2,12 @@ import type { PaymentNotification, WebhookRequestContext } from '../types';
 import { createTransactionSignature, safeCompareSignature, serializeDokuRequestBody } from './signature';
 
 interface DokuVaPaymentNotificationBody {
+  partnerServiceId: string;
+  customerNo: string;
   virtualAccountNo: string;
+  virtualAccountName: string;
+  trxId: string;
+  paymentRequestId: string;
   paidAmount: { value: string; currency: string };
   trxDateTime?: string;
 }
@@ -26,7 +31,6 @@ function parseDokuVaPaymentNotification(rawBody: string): DokuVaPaymentNotificat
 
   const virtualAccountNo = body.virtualAccountNo;
   const paidAmount = body.paidAmount;
-  const totalAmount = body.totalAmount;
   if (
     typeof body.partnerServiceId !== 'string' ||
     typeof body.customerNo !== 'string' ||
@@ -35,16 +39,18 @@ function parseDokuVaPaymentNotification(rawBody: string): DokuVaPaymentNotificat
     typeof body.paymentRequestId !== 'string' ||
     typeof virtualAccountNo !== 'string' ||
     !/^\d+$/.test(virtualAccountNo.trim()) ||
-    !isRecord(totalAmount) ||
-    typeof totalAmount.value !== 'string' ||
-    totalAmount.currency !== 'IDR' ||
     !isRecord(paidAmount) ||
     typeof paidAmount.value !== 'string' ||
     typeof paidAmount.currency !== 'string'
   ) return null;
 
   return {
-    virtualAccountNo: virtualAccountNo.trim(),
+    partnerServiceId: body.partnerServiceId as string,
+    customerNo: body.customerNo as string,
+    virtualAccountNo,
+    virtualAccountName: body.virtualAccountName as string,
+    trxId: body.trxId as string,
+    paymentRequestId: body.paymentRequestId as string,
     paidAmount: { value: paidAmount.value, currency: paidAmount.currency },
     ...(typeof body.trxDateTime === 'string' ? { trxDateTime: body.trxDateTime } : {}),
   };
@@ -99,6 +105,24 @@ export function verifyDokuVaNotificationSignature(
   }
 }
 
+export function buildDokuVaPaymentNotificationAcknowledgement(rawBody: string): Record<string, unknown> {
+  const body = parseDokuVaPaymentNotification(rawBody);
+  if (!body) throw new Error('Payload notifikasi VA DOKU tidak lengkap.');
+
+  return {
+    responseCode: '2002500',
+    responseMessage: 'Success',
+    virtualAccountData: {
+      partnerServiceId: body.partnerServiceId,
+      customerNo: body.customerNo,
+      virtualAccountNo: body.virtualAccountNo,
+      virtualAccountName: body.virtualAccountName,
+      paymentRequestId: body.paymentRequestId,
+      paidAmount: body.paidAmount,
+    },
+  };
+}
+
 /** Normalize the DGPC VA payment callback into the provider-neutral contract. */
 export function normalizeDokuVaPaymentNotification(
   rawBody: string,
@@ -128,7 +152,7 @@ export function normalizeDokuVaPaymentNotification(
 
   return {
     eventId,
-    gatewayRef: body.virtualAccountNo,
+    gatewayRef: body.virtualAccountNo.trim(),
     status: 'settled',
     amount,
     method: 'va',
