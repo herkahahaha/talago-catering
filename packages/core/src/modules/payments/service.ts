@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { PaymentDto, PaymentInstructionsDto, PaymentMethod, VirtualAccountBank } from '@catering/contracts';
 import { paymentChargeOutbox, payments, webhookEvents } from './schema';
 import type { Executor } from '../../db/client';
@@ -123,21 +123,27 @@ export async function inquirePaymentCharge(
 ): Promise<PaymentInquiryExecution> {
   const payment = await getPaymentById(exec, paymentId);
   if (!payment) throw new AppError('NOT_FOUND', 'Payment tidak ditemukan.');
-  if (payment.method !== 'qris') {
-    throw new AppError('INVALID_STATE', 'Inquiry otomatis saat ini hanya tersedia untuk QRIS DOKU.');
+  if (payment.method !== 'qris' && payment.method !== 'va') {
+    throw new AppError('INVALID_STATE', 'Inquiry otomatis hanya tersedia untuk QRIS dan VA DOKU.');
   }
   if (payment.status !== 'pending' || payment.chargeState === 'failed') {
     throw new AppError('INVALID_STATE', 'Hanya payment pending yang dapat direkonsiliasi.');
   }
 
-  if (payment.chargeState === 'pending') {
-    const [outbox] = await exec
-      .select({ status: paymentChargeOutbox.status })
-      .from(paymentChargeOutbox)
-      .where(eq(paymentChargeOutbox.paymentId, paymentId))
-      .limit(1);
-    if (outbox?.status !== 'unknown') {
-      throw new AppError('INVALID_STATE', 'Charge masih diproses atau belum ditandai memiliki outcome tidak diketahui.');
+  const [outbox] = await exec
+    .select({ status: paymentChargeOutbox.status, channel: paymentChargeOutbox.channel, orderNo: paymentChargeOutbox.orderNo })
+    .from(paymentChargeOutbox)
+    .where(eq(paymentChargeOutbox.paymentId, paymentId))
+    .limit(1);
+  if (payment.chargeState === 'pending' && outbox?.status !== 'unknown') {
+    throw new AppError('INVALID_STATE', 'Charge masih diproses atau belum ditandai memiliki outcome tidak diketahui.');
+  }
+  if (payment.method === 'va') {
+    if (payment.chargeState !== 'created') {
+      throw new AppError('INVALID_STATE', 'Check Status VA hanya untuk tagihan yang sudah memiliki nomor VA.');
+    }
+    if (!outbox?.channel || !outbox.orderNo) {
+      throw new AppError('INVALID_STATE', 'Channel VA dan nomor pesanan tidak tersedia untuk inquiry.');
     }
   }
 
@@ -145,15 +151,15 @@ export async function inquirePaymentCharge(
   const partnerReferenceNo =
     typeof payloadPartnerReference === 'string'
       ? payloadPartnerReference
-      : payment.chargeIdempotencyKey;
+      : payment.chargeIdempotencyKey ?? payment.gatewayRef;
   if (!partnerReferenceNo) {
-    throw new AppError('INVALID_STATE', 'Partner reference QRIS tidak tersedia untuk inquiry.');
+    throw new AppError('INVALID_STATE', 'Referensi partner tidak tersedia untuk inquiry.');
   }
 
   const gatewayRef = payment.chargeState === 'created' ? payment.gatewayRef : partnerReferenceNo;
   const paymentGateway = getPaymentGateway();
   if (paymentGateway.name !== 'doku' || !paymentGateway.inquireCharge) {
-    throw new AppError('INVALID_STATE', 'Gateway aktif tidak menyediakan inquiry QRIS.');
+    throw new AppError('INVALID_STATE', 'Gateway aktif tidak menyediakan inquiry.');
   }
 
   const inquiryInput: PaymentInquiryInput = {
@@ -161,9 +167,38 @@ export async function inquirePaymentCharge(
     gatewayRef,
     partnerReferenceNo,
     expectedAmount: payment.amount,
+    ...(outbox?.channel ? { channel: outbox.channel as VirtualAccountBank } : {}),
+    ...(outbox?.orderNo ? { orderNo: outbox.orderNo } : {}),
   };
   const result = await paymentGateway.inquireCharge(inquiryInput);
   return { payment, gatewayRef, partnerReferenceNo, result };
+}
+
+/**
+ * Kandidat Check Status VA: tagihan pending yang sudah punya nomor VA dan
+ * dibuat baru saja. Jendela 30 menit mencegah worker menginterogasi VA lama
+ * yang sudah kedaluwarsa tanpa batas.
+ */
+export async function listPendingDokuVaPayments(
+  exec: Executor,
+  options: { limit?: number; olderThanMs?: number; maxAgeMs?: number } = {},
+): Promise<string[]> {
+  const now = Date.now();
+  const rows = await exec
+    .select({ paymentId: payments.id })
+    .from(payments)
+    .innerJoin(paymentChargeOutbox, eq(paymentChargeOutbox.paymentId, payments.id))
+    .where(and(
+      eq(payments.method, 'va'),
+      eq(payments.status, 'pending'),
+      eq(payments.chargeState, 'created'),
+      eq(paymentChargeOutbox.status, 'dispatched'),
+      gte(payments.createdAt, new Date(now - (options.maxAgeMs ?? 30 * 60_000))),
+      lt(payments.createdAt, new Date(now - (options.olderThanMs ?? 60_000))),
+    ))
+    .orderBy(payments.createdAt)
+    .limit(options.limit ?? 20);
+  return rows.map((row) => row.paymentId);
 }
 
 /** Persist the provider reference only after an inquiry confirms that the transaction exists. */

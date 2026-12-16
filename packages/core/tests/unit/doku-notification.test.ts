@@ -31,7 +31,7 @@ const context: WebhookRequestContext = {
     'x-timestamp': timestamp,
     'x-partner-id': clientId,
     'x-external-id': '202612151000000001',
-    'channel-id': 'H2H',
+    'channel-id': 'VA004',
     authorization: `Bearer ${accessToken}`,
   },
 };
@@ -56,6 +56,10 @@ describe('DOKU SNAP DGPC VA notifications', () => {
     expect(verifyDokuVaNotificationSignature(rawBody, signature, {
       ...context,
       headers: { ...context.headers, 'x-partner-id': 'another-client' },
+    }, { clientId, clientSecret })).toBe(false);
+    expect(verifyDokuVaNotificationSignature(rawBody, signature, {
+      ...context,
+      headers: { ...context.headers, 'channel-id': undefined },
     }, { clientId, clientSecret })).toBe(false);
     expect(verifyDokuVaNotificationSignature(rawBody, 'invalid-signature', context, { clientId, clientSecret })).toBe(false);
   });

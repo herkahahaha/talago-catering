@@ -48,6 +48,10 @@ export interface PaymentInquiryInput {
   /** Original partner reference returned by the create request. */
   partnerReferenceNo: string;
   expectedAmount: number;
+  /** Provider channel selector needed by gateways with per-channel status APIs. */
+  channel?: VirtualAccountBank;
+  /** Merchant order number used for cross-checking provider responses. */
+  orderNo?: string;
 }
 
 export interface PaymentInquiryResult {

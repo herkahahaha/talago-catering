@@ -5,6 +5,7 @@ import type { ChargeInput, ChargeResult } from '../types';
 export const DOKU_QRIS_CREATE_ENDPOINT = '/snap-adapter/b2b/v1.0/qr/qr-mpm-generate';
 export const DOKU_VA_CREATE_ENDPOINT = '/virtual-accounts/bi-snap-va/v1.1/transfer-va/create-va';
 export const DOKU_QRIS_INQUIRY_ENDPOINT = '/snap-adapter/b2b/v1.0/qr/qr-mpm-query';
+export const DOKU_VA_STATUS_ENDPOINT = '/orders/v1.0/transfer-va/status';
 
 const DOKU_VA_CHANNELS: Record<VirtualAccountBank, string> = {
   bca: 'VIRTUAL_ACCOUNT_BCA',
@@ -63,6 +64,26 @@ export interface DokuVaResponse {
     virtualAccountName?: string; trxId?: string; totalAmount?: { value?: string; currency?: string };
     expiredDate?: string; additionalInfo?: { channel?: string; howToPayPage?: string; howToPayApi?: string };
   };
+}
+export interface DokuVaStatusRequest {
+  partnerServiceId: string;
+  customerNo: string;
+  virtualAccountNo: string;
+  additionalInfo: { channel: string };
+}
+export interface DokuVaStatusResponse {
+  responseCode?: string;
+  responseMessage?: string;
+  virtualAccountData?: {
+    paymentFlagReason?: { english?: string; indonesia?: string };
+    partnerServiceId?: string;
+    customerNo?: string;
+    virtualAccountNo?: string;
+    paymentRequestId?: string;
+    paidAmount?: { value?: string | number; currency?: string };
+    trxDateTime?: string;
+  };
+  additionalInfo?: { trxId?: string; acquirer?: { id?: string } };
 }
 
 export function buildDokuQrisRequest(input: ChargeInput, config: DokuConfig): DokuQrisRequestBody {
@@ -210,6 +231,82 @@ export function normalizeDokuQrisInquiryResponse(
     throw new Error('Inquiry QRIS berstatus sukses tanpa paidTime.');
   }
   return { status, ...(amount !== undefined ? { amount } : {}), ...(paidAt ? { paidAt } : {}) };
+}
+
+/** Check Status SNAP VA: reference yang tersimpan sudah dalam bentuk nomor VA tanpa spasi. */
+export function buildDokuVaStatusRequest(
+  input: { gatewayRef: string; channel: VirtualAccountBank },
+  config: DokuConfig,
+): DokuVaStatusRequest {
+  if (!config.vaBanks.includes(input.channel)) {
+    throw new Error('Bank VA DOKU tidak diaktifkan: ' + input.channel + '.');
+  }
+  const merchantBin = config.vaMerchantBins[input.channel];
+  if (!merchantBin || !/^[0-9]{2,8}$/.test(merchantBin)) {
+    throw new Error('Merchant BIN SNAP DGPC DOKU belum valid untuk ' + input.channel + '.');
+  }
+  const gatewayRef = input.gatewayRef.trim();
+  if (!gatewayRef.startsWith(merchantBin) || !/^\d+$/.test(gatewayRef)) {
+    throw new Error('Nomor VA DOKU tidak cocok dengan merchant BIN yang dikonfigurasi.');
+  }
+  const partnerServiceId = (
+    input.channel === 'bsi' ? '2020' : merchantBin.slice(0, -1)
+  ).padStart(8, ' ');
+  const customerNo = gatewayRef.slice(partnerServiceId.trim().length);
+  if (!customerNo) throw new Error('Nomor VA DOKU tidak memiliki customer number.');
+  return {
+    partnerServiceId,
+    customerNo,
+    virtualAccountNo: partnerServiceId + customerNo,
+    additionalInfo: { channel: DOKU_VA_CHANNELS[input.channel] },
+  };
+}
+
+/**
+ * Hanya status `Success` yang dianggap lunas. Status lain (Pending/Expired)
+ * sengaja dikembalikan sebagai `pending` agar tidak mengubah payment state
+ * tanpa bukti pembayaran yang terverifikasi.
+ */
+export function normalizeDokuVaStatusResponse(
+  response: DokuVaStatusResponse,
+  expected: { gatewayRef: string; expectedAmount: number; orderNo?: string },
+): { status: 'settled' | 'pending'; amount?: number; paidAt?: string } {
+  if (!response.responseCode?.startsWith('200')) {
+    throw new Error('DOKU menolak Check Status VA.');
+  }
+  const data = response.virtualAccountData;
+  if (!data || data.virtualAccountNo?.trim() !== expected.gatewayRef) {
+    throw new Error('Nomor VA pada response Check Status tidak cocok.');
+  }
+  if (expected.orderNo && response.additionalInfo?.trxId && response.additionalInfo.trxId !== expected.orderNo) {
+    throw new Error('Nomor pesanan pada response Check Status tidak cocok.');
+  }
+
+  const reason = data.paymentFlagReason?.english?.trim().toLowerCase();
+  if (reason !== 'success' && reason !== 'sukses') return { status: 'pending' };
+
+  const rawAmount = data.paidAmount?.value;
+  if (
+    data.paidAmount?.currency !== 'IDR' ||
+    typeof rawAmount !== 'string' ||
+    !/^\d+(?:\.00)?$/.test(rawAmount)
+  ) {
+    throw new Error('Nominal Check Status VA tidak valid.');
+  }
+  const amount = Number(rawAmount);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new Error('Nominal Check Status VA di luar batas.');
+  }
+  if (amount !== expected.expectedAmount) {
+    throw new Error('Nominal Check Status VA tidak cocok dengan payment.');
+  }
+  if (!data.paymentRequestId?.trim()) {
+    throw new Error('Check Status VA sukses tanpa paymentRequestId.');
+  }
+  if (!data.trxDateTime || !Number.isFinite(Date.parse(data.trxDateTime))) {
+    throw new Error('Waktu pembayaran Check Status VA tidak valid.');
+  }
+  return { status: 'settled', amount, paidAt: new Date(data.trxDateTime).toISOString() };
 }
 
 export function normalizeDokuQrisResponse(response: DokuQrisResponse, input: ChargeInput): ChargeResult {

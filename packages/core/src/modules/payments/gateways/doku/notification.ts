@@ -80,7 +80,7 @@ export function verifyDokuVaNotificationSignature(
     partnerId !== input.clientId ||
     !externalId ||
     !/^\d{1,36}$/.test(externalId) ||
-    channelId !== 'H2H' ||
+    !channelId ||
     !authorization
   ) return false;
 

@@ -160,6 +160,11 @@ Hanya transisi maju satu arah yang diizinkan lewat API admin; koreksi lain dicat
 5. `failed`/`expired` → status pembayaran diperbarui; hold akan kedaluwarsa normal.
 6. Setiap langkah menulis `audit_log` dan menandai event `processed_at` hanya oleh pemegang lease.
    Jika pemrosesan gagal, lease dilepas agar retry provider berikutnya dapat memproses ulang.
+7. Worker `payment-reconciliation` juga menanyakan Check Status untuk payment VA DOKU yang masih
+   pending dan baru dibuat (minimal 60 detik, maksimal 30 menit). Hasil `Success` yang terverifikasi
+   masuk ke pipeline yang sama dengan webhook, sehingga notifikasi yang tidak sampai tetap
+   melunasi order tanpa mengubah aturan idempotency/amount matching. Halaman status melakukan
+   polling dan memuat ulang saat status berubah.
 
 ## 7. Data & indeks penting
 

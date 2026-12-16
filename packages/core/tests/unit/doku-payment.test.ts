@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DokuPaymentGateway } from '../../src/modules/payments/gateways/doku';
 import type { DokuConfig } from '../../src/modules/payments/gateways/doku/config';
-import { buildDokuQrisRequest, buildDokuVaRequest, buildDokuQrisInquiryRequest, normalizeDokuQrisResponse, normalizeDokuVaResponse, normalizeDokuQrisInquiryResponse, DOKU_QRIS_INQUIRY_ENDPOINT } from '../../src/modules/payments/gateways/doku/payment';
+import { buildDokuQrisRequest, buildDokuVaRequest, buildDokuQrisInquiryRequest, buildDokuVaStatusRequest, normalizeDokuQrisResponse, normalizeDokuVaResponse, normalizeDokuQrisInquiryResponse, normalizeDokuVaStatusResponse, DOKU_QRIS_INQUIRY_ENDPOINT, DOKU_VA_STATUS_ENDPOINT } from '../../src/modules/payments/gateways/doku/payment';
 import type { ChargeInput } from '../../src/modules/payments/gateways/types';
 
 const config = {
@@ -144,6 +144,70 @@ describe('DOKU QRIS inquiry contract', () => {
   });
 });
 
+describe('DOKU VA Check Status contract', () => {
+  const gatewayRef = '190089123456789012345678';
+  const partnerServiceId = '   19008';
+  const customerNo = gatewayRef.slice(5);
+  const expected = { gatewayRef, expectedAmount: 125000, orderNo: 'ORD-VA-123' };
+  const paidResponse = {
+    responseCode: '2002600',
+    responseMessage: 'Successful',
+    virtualAccountData: {
+      paymentFlagReason: { english: 'Success', indonesia: 'Sukses' },
+      partnerServiceId,
+      customerNo,
+      virtualAccountNo: partnerServiceId + customerNo,
+      paymentRequestId: 'PAY-REQ-1',
+      paidAmount: { value: '125000.00', currency: 'IDR' },
+      trxDateTime: '2026-12-16T10:05:00+07:00',
+    },
+    additionalInfo: { trxId: 'ORD-VA-123', acquirer: { id: 'BCA' } },
+  };
+
+  it('builds a signed Check Status request from the stored VA number', () => {
+    expect(buildDokuVaStatusRequest({ gatewayRef, channel: 'bca' }, config)).toEqual({
+      partnerServiceId,
+      customerNo,
+      virtualAccountNo: partnerServiceId + customerNo,
+      additionalInfo: { channel: 'VIRTUAL_ACCOUNT_BCA' },
+    });
+  });
+
+  it('maps only a verified Success response to a settled event', () => {
+    expect(normalizeDokuVaStatusResponse(paidResponse, expected)).toEqual({
+      status: 'settled',
+      amount: 125000,
+      paidAt: '2026-12-16T03:05:00.000Z',
+    });
+    expect(normalizeDokuVaStatusResponse({
+      ...paidResponse,
+      virtualAccountData: { ...paidResponse.virtualAccountData, paymentFlagReason: { english: 'Pending' } },
+    }, expected)).toEqual({ status: 'pending' });
+  });
+
+  it('fails closed on mismatched VA, order, amount, currency, or invalid paid time', () => {
+    expect(() => normalizeDokuVaStatusResponse({
+      ...paidResponse,
+      virtualAccountData: { ...paidResponse.virtualAccountData, virtualAccountNo: '   190089000000000000000' },
+    }, expected)).toThrow();
+    expect(() => normalizeDokuVaStatusResponse({
+      ...paidResponse, additionalInfo: { trxId: 'OTHER' },
+    }, expected)).toThrow();
+    expect(() => normalizeDokuVaStatusResponse({
+      ...paidResponse,
+      virtualAccountData: { ...paidResponse.virtualAccountData, paidAmount: { value: '125001.00', currency: 'IDR' } },
+    }, expected)).toThrow();
+    expect(() => normalizeDokuVaStatusResponse({
+      ...paidResponse,
+      virtualAccountData: { ...paidResponse.virtualAccountData, paidAmount: { value: '125000.00', currency: 'USD' } },
+    }, expected)).toThrow();
+    expect(() => normalizeDokuVaStatusResponse({
+      ...paidResponse,
+      virtualAccountData: { ...paidResponse.virtualAccountData, trxDateTime: 'invalid' },
+    }, expected)).toThrow();
+  });
+});
+
 describe('DOKU VA DGPC request contract', () => {
   it.each([
     ['bca', 'VIRTUAL_ACCOUNT_BCA'],
@@ -225,7 +289,7 @@ describe('DOKU QRIS adapter transport', () => {
 
     const charge = await gateway.createCharge(input);
 
-    expect(gateway.capabilities.methods).toEqual([]);
+    expect(gateway.capabilities.methods).toEqual(['va', 'qris']);
     expect(charge.gatewayRef).toBe('DOKU-QRIS-REF');
     expect(calls).toHaveLength(2);
     expect(calls[1]?.url).toBe('https://api-sandbox.doku.com/snap-adapter/b2b/v1.0/qr/qr-mpm-generate');
@@ -301,14 +365,61 @@ describe('DOKU QRIS inquiry adapter transport', () => {
     });
   });
 
-  it('rejects VA inquiry instead of using an unverified status endpoint', async () => {
-    const gateway = new DokuPaymentGateway({ config });
-    await expect(gateway.inquireCharge!({
+  it('requests a B2B token then sends a signed Check Status VA request', async () => {
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const privateKey = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const gatewayRef = '190089123456789012345678';
+    const partnerServiceId = '   19008';
+    const customerNo = gatewayRef.slice(5);
+    const gateway = new DokuPaymentGateway({
+      config: { ...config, merchantPrivateKey: privateKey },
+      now: () => new Date('2026-12-16T03:00:00.000Z'),
+      createExternalId: () => '202612161000000007',
+      fetchImplementation: async (request, init = {}) => {
+        const url = String(request);
+        calls.push({ url, init });
+        if (url.endsWith('/authorization/v1/access-token/b2b')) {
+          return new Response(JSON.stringify({ accessToken: 'access-token-test', expiresIn: 900 }), {
+            status: 200, headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({
+          responseCode: '2002600',
+          virtualAccountData: {
+            paymentFlagReason: { english: 'Success' },
+            virtualAccountNo: partnerServiceId + customerNo,
+            paymentRequestId: 'PAY-REQ-1',
+            paidAmount: { value: '125000.00', currency: 'IDR' },
+            trxDateTime: '2026-12-16T10:05:00+07:00',
+          },
+          additionalInfo: { trxId: 'ORD-VA-123' },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    });
+
+    const result = await gateway.inquireCharge!({
       method: 'va',
-      gatewayRef: '190089123456789012345678',
+      gatewayRef,
       partnerReferenceNo: 'ORD-VA-123',
       expectedAmount: 125000,
-    })).rejects.toThrow('Inquiry DOKU saat ini hanya tersedia untuk QRIS.');
+      channel: 'bca',
+      orderNo: 'ORD-VA-123',
+    });
+
+    expect(result).toEqual({ status: 'settled', amount: 125000, paidAt: '2026-12-16T03:05:00.000Z' });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.url).toBe('https://api-sandbox.doku.com' + DOKU_VA_STATUS_ENDPOINT);
+    const headers = new Headers(calls[1]?.init.headers);
+    expect(headers.get('authorization')).toBe('Bearer access-token-test');
+    expect(headers.get('x-external-id')).toBe('202612161000000007');
+    expect(headers.get('x-signature')).toBeTruthy();
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({
+      partnerServiceId,
+      customerNo,
+      virtualAccountNo: partnerServiceId + customerNo,
+      additionalInfo: { channel: 'VIRTUAL_ACCOUNT_BCA' },
+    });
   });
 });
 
@@ -400,7 +511,7 @@ describe('DOKU VA adapter transport', () => {
 
     const charge = await gateway.createCharge(vaInput);
 
-    expect(gateway.capabilities.methods).toEqual([]);
+    expect(gateway.capabilities.methods).toEqual(['va', 'qris']);
     expect(charge.gatewayRef).toBe('19008912345678901234567890');
     expect(calls).toHaveLength(2);
     expect(calls[1]?.url).toBe('https://api-sandbox.doku.com/virtual-accounts/bi-snap-va/v1.1/transfer-va/create-va');

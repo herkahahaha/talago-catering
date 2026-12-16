@@ -10,6 +10,7 @@ import {
   pruneCaptchaChallenges,
   pruneRateLimits,
   reconcileCompletedRefunds,
+  reconcilePendingDokuVaPayments,
   resumePendingCharges,
   sql,
   sweepExpiredHolds,
@@ -74,8 +75,11 @@ export async function startWorker(): Promise<void> {
 
   await boss.work('payment-reconciliation', async (jobs) => {
     void jobs;
-    const summary = await resumePendingCharges(db, { limit: 20 });
-    if (summary.scanned > 0) log('rekonsiliasi charge selesai', { ...summary });
+    const charges = await resumePendingCharges(db, { limit: 20 });
+    const vaStatus = await reconcilePendingDokuVaPayments(db, { limit: 20 });
+    if (charges.scanned > 0 || vaStatus.scanned > 0) {
+      log('rekonsiliasi charge selesai', { ...charges, vaStatus });
+    }
   });
 
   await boss.work('refund-reconciliation', async (jobs) => {

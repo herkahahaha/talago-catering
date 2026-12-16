@@ -1,5 +1,5 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
-import type { OrderAvailableActionsDto, PaymentMethod } from '@catering/contracts';
+import type { OrderAvailableActionsDto, OrderDto, PaymentMethod } from '@catering/contracts';
 import { apiFetch, ClientError } from '../lib/client';
 import { countdown } from '../lib/format';
 
@@ -30,6 +30,22 @@ export default function OrderStatusActions(props: Props) {
       setPaymentRemaining(countdown(props.paymentExpiresAt));
     }, 1000);
     onCleanup(() => window.clearInterval(timer));
+
+    if (!props.pendingPayment) return;
+    let polling = false;
+    const poll = window.setInterval(async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const result = await apiFetch<{ order: OrderDto }>(`/orders/${encodeURIComponent(props.token)}`);
+        if (result.order.status !== 'pending_payment') window.location.reload();
+      } catch {
+        // Coba lagi pada interval berikutnya.
+      } finally {
+        polling = false;
+      }
+    }, 5000);
+    onCleanup(() => window.clearInterval(poll));
   });
 
   const canSimulate = () => props.availableActions.canSimulatePayment;

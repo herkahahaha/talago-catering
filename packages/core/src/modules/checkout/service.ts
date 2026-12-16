@@ -37,6 +37,7 @@ import {
   getPaymentGateway,
   isSettledPayment,
   listPaymentsForOrder,
+  listPendingDokuVaPayments,
   markPaymentPaid,
   markPaymentStatus,
   markWebhookProcessed,
@@ -486,7 +487,7 @@ export async function handlePaymentWebhook(
   input: {
     rawBody: string;
     signature: string | null;
-    context?: import('../payments/gateways/types').WebhookRequestContext;
+    context?: import('../payments/index').WebhookRequestContext;
   },
 ): Promise<WebhookResult> {
   const gateway = getPaymentGateway();
@@ -547,9 +548,9 @@ export interface PaymentInquiryReconciliationResult {
 }
 
 /**
- * Admin-triggered reconciliation for a QRIS create request whose outcome was
- * ambiguous. It never retries create-charge; it only queries DOKU and routes a
- * confirmed terminal result through the existing webhook lifecycle pipeline.
+ * Reconciliation for a create request whose provider outcome is ambiguous.
+ * It never retries create-charge; it only queries DOKU and routes a confirmed
+ * terminal result through the existing webhook lifecycle pipeline.
  */
 export async function reconcilePaymentByInquiry(
   exec: Database,
@@ -609,6 +610,42 @@ export async function reconcilePaymentByInquiry(
     await releaseWebhookClaim(exec, data.eventId, claim.leaseToken, 'inquiry_processing_failed').catch(() => {});
     throw error;
   }
+}
+
+export interface DokuVaReconciliationSummary {
+  scanned: number;
+  settled: number;
+  unchanged: number;
+  failed: number;
+}
+
+/**
+ * Fallback untuk notifikasi DOKU yang tidak sampai: tanyakan Check Status VA
+ * untuk tagihan pending yang baru dibuat, lalu serahkan hasilnya ke pipeline
+ * webhook yang sama. Aman dijalankan berulang oleh worker.
+ */
+export async function reconcilePendingDokuVaPayments(
+  exec: Database,
+  options: { limit?: number } = {},
+): Promise<DokuVaReconciliationSummary> {
+  const summary: DokuVaReconciliationSummary = { scanned: 0, settled: 0, unchanged: 0, failed: 0 };
+  if (getPaymentGateway().name !== 'doku') return summary;
+
+  const paymentIds = await listPendingDokuVaPayments(exec, { limit: options.limit });
+  for (const paymentId of paymentIds) {
+    summary.scanned += 1;
+    try {
+      const result = await reconcilePaymentByInquiry(exec, paymentId);
+      if (result.status === 'settled' && ['processed', 'duplicate', 'late_paid', 'late_unavailable'].includes(result.outcome)) {
+        summary.settled += 1;
+      } else {
+        summary.unchanged += 1;
+      }
+    } catch {
+      summary.failed += 1;
+    }
+  }
+  return summary;
 }
 
 async function processClaimedWebhook(

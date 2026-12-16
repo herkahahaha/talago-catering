@@ -4,11 +4,20 @@ import type { PaymentGateway, ChargeInput, ChargeResult, WebhookRequestContext, 
 import { getDokuConfig, type DokuConfig } from './config';
 import { DokuHttpClient, DokuHttpError } from './client';
 import {
-  buildDokuQrisRequest, buildDokuVaRequest, buildDokuQrisInquiryRequest,
-  DOKU_QRIS_CREATE_ENDPOINT, DOKU_QRIS_INQUIRY_ENDPOINT, DOKU_VA_CREATE_ENDPOINT,
-  normalizeDokuQrisResponse, normalizeDokuVaResponse, normalizeDokuQrisInquiryResponse,
+  buildDokuQrisRequest,
+  buildDokuVaRequest,
+  buildDokuQrisInquiryRequest,
+  buildDokuVaStatusRequest,
+  DOKU_QRIS_CREATE_ENDPOINT,
+  DOKU_QRIS_INQUIRY_ENDPOINT,
+  DOKU_VA_CREATE_ENDPOINT,
+  DOKU_VA_STATUS_ENDPOINT,
+  normalizeDokuQrisResponse,
+  normalizeDokuVaResponse,
+  normalizeDokuQrisInquiryResponse,
+  normalizeDokuVaStatusResponse,
 } from './payment';
-import type { DokuQrisResponse, DokuVaResponse, DokuQrisInquiryResponse } from './payment';
+import type { DokuQrisResponse, DokuVaResponse, DokuQrisInquiryResponse, DokuVaStatusResponse } from './payment';
 import { createTransactionSignature, serializeDokuRequestBody } from './signature';
 import {
   buildDokuVaPaymentNotificationAcknowledgement,
@@ -52,8 +61,8 @@ export class DokuPaymentGateway implements PaymentGateway {
     this.capabilities = {
       methods: ['va', ...(this.config.qris ? (['qris'] as const) : [])],
       supportsRefund: false,
-      supportsInquiry: false,
-      // Capabilities are gateway-wide: QRIS inquiry exists, but VA inquiry and QRIS callback are not yet verified.
+      supportsInquiry: true,
+      // Capabilities are gateway-wide; inquiry is available for QRIS and confirmed VA channels.
       supportsWebhook: false, supportsIdempotency: false,
     };
   }
@@ -138,8 +147,66 @@ export class DokuPaymentGateway implements PaymentGateway {
   }
 
   async inquireCharge(input: PaymentInquiryInput): Promise<PaymentInquiryResult> {
+    if (input.method === 'va') {
+      if (!input.channel) {
+        throw new AppError('PAYMENT_ERROR', 'Channel VA wajib untuk Check Status DOKU.');
+      }
+      try {
+        const request = buildDokuVaStatusRequest({
+          gatewayRef: input.gatewayRef,
+          channel: input.channel,
+        }, this.config);
+        const timestamp = createDokuTimestamp(this.now());
+        const accessToken = await this.tokenProvider.getAccessToken();
+        const body = serializeDokuRequestBody(request);
+        const signature = createTransactionSignature({
+          method: 'POST',
+          endpoint: DOKU_VA_STATUS_ENDPOINT,
+          accessToken,
+          body,
+          timestamp,
+          clientSecret: this.config.clientSecret,
+        });
+        const requestId = this.createExternalId();
+        if (!requestId.trim() || requestId.length > 36) {
+          throw new AppError('PAYMENT_ERROR', 'ID korelasi inquiry DOKU tidak valid.');
+        }
+        const response = await this.httpClient.request<DokuVaStatusResponse>(DOKU_VA_STATUS_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer ' + accessToken,
+            'x-partner-id': this.config.clientId,
+            'x-external-id': requestId,
+            'x-timestamp': timestamp,
+            'x-signature': signature,
+            'channel-id': this.config.channelId,
+          },
+          body,
+        }, { requestId });
+        return normalizeDokuVaStatusResponse(response, {
+          gatewayRef: input.gatewayRef,
+          expectedAmount: input.expectedAmount,
+          ...(input.orderNo ? { orderNo: input.orderNo } : {}),
+        });
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        if (error instanceof DokuHttpError) {
+          throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal memeriksa status VA.', {
+            cause: error,
+            details: {
+              requestId: error.requestId,
+              providerStatus: error.status,
+              ...(error.providerCode ? { providerCode: error.providerCode } : {}),
+              ...(error.providerMessage ? { providerMessage: error.providerMessage } : {}),
+            },
+          });
+        }
+        throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal memeriksa status VA.', { cause: error });
+      }
+    }
     if (input.method !== 'qris') {
-      throw new AppError('PAYMENT_ERROR', 'Inquiry DOKU saat ini hanya tersedia untuk QRIS.');
+      throw new AppError('PAYMENT_ERROR', 'Inquiry DOKU hanya tersedia untuk QRIS dan VA.');
     }
     if (!this.config.qris) {
       throw new AppError('PAYMENT_ERROR', 'Konfigurasi QRIS DOKU belum lengkap.');
