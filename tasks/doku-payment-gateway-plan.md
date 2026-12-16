@@ -85,10 +85,11 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 ## Phase 4 — Sandbox QA
 
 - [x] Konfigurasikan credential sandbox di environment staging yang aman; test process harus menerima environment tersebut secara eksplisit (mis. `source deploy/env/.env.staging`), karena test mode tidak otomatis memuat `.env`.
-- [ ] Konfirmasi ulang sandbox acceptance QRIS (jika QRIS merchant config tersedia) dan VA BCA/BRI/Mandiri/BSI setelah nominal minimum IDR 10.000 diterapkan. Test sebelumnya pernah lulus; rerun terakhir belum dikonfirmasi.
-- [ ] Selesaikan end-to-end sandbox lifecycle: pembayaran aktual dari dashboard, webhook diterima, settlement, expiry, duplicate/late callback, amount mismatch, invalid signature, dan timeout.
+- [x] Sandbox acceptance VA BCA/BRI/Mandiri/BSI setelah minimum nominal IDR 10.000: 4/4 passed; seluruh transaksi create terdeteksi di dashboard DOKU Sandbox (hasil rerun terbaru dikonfirmasi developer, 16 Desember 2026).
+- [ ] QRIS sandbox create + inquiry: test masih skipped (1 skipped); perlu provisioning/config QRIS dan rerun sebelum dinyatakan verified.
+- [ ] Selesaikan end-to-end sandbox lifecycle: lakukan pembayaran aktual dari dashboard, verifikasi webhook diterima dan payment settled, lalu uji expiry, duplicate/late callback, amount mismatch, invalid signature, dan timeout. Dashboard saat ini sudah mengonfirmasi VA create, belum membuktikan pembayaran/settlement.
 
-Catatan sandbox terakhir (16 Desember 2026): acceptance test memakai minimum amount IDR 10.000 melalui `SANDBOX_MINIMUM_PAYMENT_AMOUNT`. Regex assertion VA harus `/^\d+$/`; koreksi terbaru ada pada commit `fb0d23be24` setelah regresi matcher di commit sebelumnya. Belum ada konfirmasi rerun sandbox sesudah commit koreksi tersebut. Kegagalan `4017300 Unknown Client` sebelumnya disebabkan environment variable DOKU tidak ter-load ke proses test, bukan perubahan nominal; load `deploy/env/.env.staging` ke shell sebelum menjalankan suite.
+Catatan sandbox terakhir (16 Desember 2026): acceptance test memakai minimum amount IDR 10.000 melalui `SANDBOX_MINIMUM_PAYMENT_AMOUNT`. Regex assertion VA harus `/^\d+$/`; koreksi terbaru ada pada commit `fb0d23be24` setelah regresi matcher di commit sebelumnya. Rerun terbaru setelah commit koreksi: 4 VA tests passed, 1 QRIS test skipped, 0 failed; transaksi VA terdeteksi di dashboard DOKU Sandbox. Kegagalan `4017300 Unknown Client` sebelumnya disebabkan environment variable DOKU tidak ter-load ke proses test, bukan perubahan nominal; load `deploy/env/.env.staging` ke shell sebelum menjalankan suite.
 
 ## Phase 5 — Release readiness
 
