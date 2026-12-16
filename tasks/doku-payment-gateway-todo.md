@@ -23,7 +23,8 @@ Branch: `feat/doku-payment-gateway`
 - [x] Unit contract tests VA DGPC empat bank, BIN padding, channel mapping, serta response normalization.
 - [x] Signature tests memakai fixed HMAC-SHA512 vector dan RSA-SHA256 key pair verification.
 - [x] Application lifecycle tests tetap memakai Mock Gateway sebagai acceptance metric fitur aplikasi (`checkout-webhook.test.ts`, `payment-lifecycle.test.ts`).
-- [x] Sandbox suite opt-in dan terpisah dari default test command (`pnpm --filter @catering/core test:sandbox`).\n- [x] Acceptance test menggunakan minimum nominal IDR 10.000 melalui konstanta `SANDBOX_MINIMUM_PAYMENT_AMOUNT` agar transaksi dapat disimulasikan dari dashboard DOKU.
+- [x] Sandbox suite opt-in dan terpisah dari default test command (`pnpm --filter @catering/core test:sandbox`).
+- [x] Acceptance test menggunakan minimum nominal IDR 10.000 melalui konstanta `SANDBOX_MINIMUM_PAYMENT_AMOUNT` agar transaksi dapat disimulasikan dari dashboard DOKU.
 
 ## Task 3 — DOKU client dan charge creation
 
@@ -62,7 +63,9 @@ Catatan implementasi VA:
 - [ ] Uji end-to-end pembayaran dari dashboard DOKU: webhook delivery, settlement, expiry, callback duplicate/late, amount mismatch, invalid signature, dan provider timeout.
 - [ ] Uji unknown create outcome end-to-end: outbox quarantine, block retry/metode baru, admin QRIS inquiry, settlement atau hasil not_found.
 
-Catatan verifikasi terakhir (16 Desember 2026): `DOKU_CLIENT_ID`, secret, private key, dan base URL tidak otomatis tersedia pada proses Node saat test mode berjalan. Load `deploy/env/.env.staging` ke shell sebelum menjalankan sandbox suite. Error `4017300 Unknown Client` yang sempat muncul berasal dari environment kosong, bukan nominal transaksi. Regex VA terakhir sudah dikoreksi ke `/^\\d+$/` pada commit `fb0d23be24`; rerun setelah commit tersebut belum dikonfirmasi.\n\n## Task 6 — Release readiness
+Catatan verifikasi terakhir (16 Desember 2026): `DOKU_CLIENT_ID`, secret, private key, dan base URL tidak otomatis tersedia pada proses Node saat test mode berjalan. Load `deploy/env/.env.staging` ke shell sebelum menjalankan sandbox suite. Error `4017300 Unknown Client` yang sempat muncul berasal dari environment kosong, bukan nominal transaksi. Regex VA terakhir sudah dikoreksi ke `/^\d+$/` pada commit `fb0d23be24`; rerun setelah commit tersebut belum dikonfirmasi.
+
+## Task 6 — Release readiness
 
 - [ ] Jalankan lint, typecheck, tests, build, dan rollback drill.
 - [ ] Pertahankan `PAYMENT_GATEWAY=mock` sebagai default sampai aktivasi produksi disetujui.
