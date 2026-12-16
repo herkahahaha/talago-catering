@@ -54,8 +54,10 @@ Catatan verifikasi kontrak:
 
 Catatan implementasi VA:
 - Endpoint merchant mengikuti URL yang dikonfigurasi di DOKU Dashboard. Signature memakai exact request path yang diterima API, bukan path endpoint API DOKU.
-- Callback VA SNAP DGPC v1.1 membawa pembayaran sukses sebagai event pembayaran; belum ada status field pada payload callback ini. Status dinormalisasi menjadi `settled` hanya untuk callback pembayaran valid.
-- API membalas SNAP response `2002500 / Success`.
+- Callback VA SNAP DGPC v1.1 membawa pembayaran sukses sebagai event pembayaran; belum ada status field pada payload callback ini. Status dinormalisasi menjadi `settled` hanya untuk callback pembayaran valid. Schema BCA v1.1 mewajibkan `paidAmount`, bukan `totalAmount`.
+- API membalas SNAP response `2002500 / Success` beserta `virtualAccountData` yang diwajibkan schema acknowledgement.
+- Notification URL Talago yang ter-mount adalah `/api/v1/webhooks/payment`; signature dihitung terhadap request path ini. Test fixture lama memakai path yang keliru dan sudah diperbaiki.
+- Rerun lint/typecheck/test setelah koreksi payload dan acknowledgement masih pending; belum ada klaim test lulus untuk commit terbaru.
 
 ## Task 5 — Sandbox QA
 
