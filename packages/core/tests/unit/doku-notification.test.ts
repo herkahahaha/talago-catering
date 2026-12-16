@@ -9,7 +9,8 @@ import { createTransactionSignature, serializeDokuRequestBody } from '../../src/
 const clientId = 'doku-client-id';
 const clientSecret = 'doku-client-secret';
 const accessToken = 'sandbox-access-token';
-const path = '/api/public/webhooks/payment';
+// Must match the mounted Hono route in apps/api/src/app.ts.
+const path = '/api/v1/webhooks/payment';
 const timestamp = '2026-12-15T10:00:00+07:00';
 const rawBody = `{
   "partnerServiceId": "   19008",
