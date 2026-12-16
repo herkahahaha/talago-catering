@@ -88,7 +88,9 @@ Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas D
 - [ ] Konfirmasi ulang sandbox acceptance QRIS (jika QRIS merchant config tersedia) dan VA BCA/BRI/Mandiri/BSI setelah nominal minimum IDR 10.000 diterapkan. Test sebelumnya pernah lulus; rerun terakhir belum dikonfirmasi.
 - [ ] Selesaikan end-to-end sandbox lifecycle: pembayaran aktual dari dashboard, webhook diterima, settlement, expiry, duplicate/late callback, amount mismatch, invalid signature, dan timeout.
 
-Catatan sandbox terakhir (16 Desember 2026): acceptance test memakai minimum amount IDR 10.000 melalui `SANDBOX_MINIMUM_PAYMENT_AMOUNT`. Regex assertion VA harus `/^\d+$/`; koreksi terbaru ada pada commit `fb0d23be24` setelah regresi matcher di commit sebelumnya. Belum ada konfirmasi rerun sandbox sesudah commit koreksi tersebut. Kegagalan `4017300 Unknown Client` sebelumnya disebabkan environment variable DOKU tidak ter-load ke proses test, bukan perubahan nominal; load `deploy/env/.env.staging` ke shell sebelum menjalankan suite.\n\n## Phase 5 — Release readiness
+Catatan sandbox terakhir (16 Desember 2026): acceptance test memakai minimum amount IDR 10.000 melalui `SANDBOX_MINIMUM_PAYMENT_AMOUNT`. Regex assertion VA harus `/^\d+$/`; koreksi terbaru ada pada commit `fb0d23be24` setelah regresi matcher di commit sebelumnya. Belum ada konfirmasi rerun sandbox sesudah commit koreksi tersebut. Kegagalan `4017300 Unknown Client` sebelumnya disebabkan environment variable DOKU tidak ter-load ke proses test, bukan perubahan nominal; load `deploy/env/.env.staging` ke shell sebelum menjalankan suite.
+
+## Phase 5 — Release readiness
 
 - [ ] Jalankan lint, typecheck, tests, dan build aplikasi terdampak.
 - [ ] Uji rollback ke mock tanpa menghapus payment historis.
