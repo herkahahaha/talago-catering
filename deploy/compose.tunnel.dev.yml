@@ -1,19 +1,19 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Named Cloudflare Tunnel untuk DEVELOPMENT.
+# Cloudflare Quick Tunnel untuk DEVELOPMENT (gratis, tanpa token/domain).
 #
-# Tunnel dikelola dari Cloudflare Dashboard (remote-managed). Buat Public
-# Hostname routes di dashboard dengan target service internal Compose:
-#   api.example.com       -> http://api:3000
-#   app.example.com       -> http://web:4321
-#   dashboard.example.com -> http://dashboard:3001
-#
-# Token disimpan di deploy/env/.env.development (jangan di-commit).
+# URL acak *.trycloudflare.com akan muncul di log. Tunnel ini hanya mengekspos
+# API agar payment gateway (mis. DOKU sandbox) dapat mengirim webhook.
 #
 #   docker compose --env-file deploy/env/.env.development \
 #     -f deploy/compose.dev.yml -f deploy/compose.tunnel.dev.yml \
 #     --profile tunnel up -d --build
 #
-# Paksa HTTP/2 agar koneksi ke Cloudflare Edge memakai TCP 7844, bukan QUIC/UDP.
+# Ambil URL:
+#   docker compose -f deploy/compose.dev.yml -f deploy/compose.tunnel.dev.yml \
+#     logs -f cloudflared
+#
+# Paksa HTTP/2 untuk menghindari masalah koneksi QUIC/UDP 7844.
+# Tidak perlu CLOUDFLARED_TUNNEL_TOKEN, domain sendiri, atau akun Cloudflare.
 # ─────────────────────────────────────────────────────────────────────────────
 
 services:
@@ -24,16 +24,11 @@ services:
       - --no-autoupdate
       - --protocol
       - http2
-      - run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARED_TUNNEL_TOKEN:?CLOUDFLARED_TUNNEL_TOKEN wajib diisi di deploy/env/.env.development}
+      - --url
+      - http://api:3000
     profiles: ['tunnel']
     depends_on:
       api:
-        condition: service_started
-      web:
-        condition: service_started
-      dashboard:
         condition: service_started
     restart: unless-stopped
     init: true
