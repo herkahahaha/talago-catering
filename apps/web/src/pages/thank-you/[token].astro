@@ -1,0 +1,164 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { serverApi } from '../../lib/api';
+import { formatDate, formatTime, rp } from '../../lib/format';
+import type { OrderDto } from '@catering/contracts';
+
+const { token } = Astro.params;
+let data: { order: OrderDto; statusUrl: string | null } | null = null;
+let failed = false;
+
+if (token) {
+  try {
+    data = await serverApi.order(token);
+  } catch {
+    failed = true;
+  }
+}
+
+const order = data?.order ?? null;
+const payment = order?.payment ?? null;
+const presentation = payment?.presentation ?? null;
+
+const paymentMethodLabel =
+  presentation?.type === 'qris'
+    ? 'QRIS'
+    : presentation?.type === 'virtual_account'
+      ? 'Virtual Account'
+      : presentation?.type === 'redirect'
+        ? 'Halaman pembayaran'
+        : presentation?.type === 'cash'
+          ? 'Tunai / manual'
+          : 'Tagihan';
+
+const statusRank: Record<string, number> = {
+  pending_payment: 0,
+  paid: 1,
+  paid_after_expiry: 1,
+  in_production: 2,
+  out_for_delivery: 3,
+  delivered: 4,
+  expired: -1,
+  cancelled_refunded: -1,
+};
+
+const statusLabels: Record<string, string> = {
+  pending_payment: 'Menunggu pembayaran',
+  paid: 'Dibayar',
+  paid_after_expiry: 'Dibayar setelah kedaluwarsa',
+  in_production: 'Diproduksi',
+  out_for_delivery: 'Diantar',
+  delivered: 'Selesai',
+  expired: 'Kedaluwarsa',
+  cancelled_refunded: 'Dibatalkan & refund',
+};
+
+const rank = order ? (statusRank[order.status] ?? 0) : -1;
+---
+
+<Layout title={order ? `Pesanan ${order.orderNo} · Terima Kasih` : 'Terima Kasih · Catering Sintang'}>
+
+  {failed ? (
+    <div class="panel empty">
+      <h3>Tautan status tidak valid</h3>
+      <p class="muted">
+        Tautan ini sudah kadaluwarsa atau tidak valid. Silakan buat pesanan baru di menu.
+      </p>
+      <a class="btn btn-primary" href="/menu">Kembali ke menu</a>
+    </div>
+  ) : order ? (
+    <div class="container order-page">
+      <header class="order-head">
+        <span class="eyebrow">Status pesanan</span>
+        <h1>{order.orderNo}</h1>
+        <div class="order-meta">
+          <span class="badge badge-ok">Terima kasih!</span>
+          <span>Pesanan telah berhasil dibayar.</span>
+          <span>Dipesan {formatTime(order.createdAt)}</span>
+          <span>Layanan {formatDate(order.serviceDate)}</span>
+        </div>
+      </header>
+
+      <main class="order-main">
+        <section class="order-card">
+          <h2 class="order-card-title">Konfirmasi Pembayaran</h2>
+          <div class="payment-confirmation">
+            <p class="muted">Terima kasih telah memesan!</p>
+            <p class="order-amount">Total yang dibayar: {rp(order.total)}</p>
+            <p class="muted">Metode pembayaran: {paymentMethodLabel}</p>
+            {payment?.expiresAt && (
+              <p class="muted">
+                Tagihan berlaku sampai {formatTime(payment.expiresAt)}
+              </p>
+            )}
+          </div>
+        </section>
+
+        <section class="order-card">
+          <h2 class="order-card-title">Rincian Pesanan</h2>
+          <div class="order-items">
+            {order.items.map((item) => (
+              <div class="order-row">
+                <span class="order-row-main">
+                  <strong>{item.name}</strong>
+                  <small> · {item.portions} porsi</small>
+                </span>
+                <strong>{rp(item.lineTotal)}</strong>
+              </div>
+            ))}
+          </div>
+          <div class="summary-line" style="margin-top: 0.6rem">
+            <span>Subtotal</span>
+            <span>{rp(order.subtotal)}</span>
+          </div>
+          <div class="summary-line">
+            <span>Ongkir</span>
+            <span>{order.deliveryFee === 0 ? 'Gratis' : rp(order.deliveryFee)}</span>
+          </div>
+          <div class="summary-line summary-total">
+            <span>Total</span>
+            <span>{rp(order.total)}</span>
+          </div>
+        </section>
+
+        <section class="order-card">
+          <h2 class="order-card-title">Selanjutnya</h2>
+          <div class="action-buttons">
+            <a
+              class="btn btn-amber"
+              href="/menu"
+              style="margin-right: 1rem"
+            >
+              Lanjutkan Pesanannya
+            </a>
+            <a
+              class="btn btn-ghost"
+              href="/order/${token}"
+              style="margin-right: 1rem"
+            >
+              Lihat Status Pesanan
+            </a>
+            <a
+              class="btn btn-ghost"
+              href="https://wa.me/6281234567890?text=${encodeURIComponent(
+                `Halo, saya ingin menanyakan pesanan ${order.orderNo}.`
+              )}"
+              target="_blank"
+              rel="noopener"
+            >
+              Hubungi Dapur
+            </a>
+          </div>
+        </section>
+      </main>
+    </div>
+  ) : (
+    <div class="panel empty">
+      <h3>Tautan tidak ditemukan</h3>
+      <p class="muted">
+        Tautan ini sudah kadaluwarsa atau tidak valid. Silakan buat pesanan baru di menu.
+      </p>
+      <a class="btn btn-primary" href="/menu">Kembali ke menu</a>
+    </div>
+  )}
+</Layout>

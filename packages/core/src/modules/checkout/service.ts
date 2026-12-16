@@ -153,9 +153,11 @@ export async function createGuestOrder(
   if (session.otpVerifiedAt === null) {
     const settings = await getSettingsMap(exec);
     const threshold = Number(settings['otp.adaptive_expiry_threshold'] ?? 2);
-    const recentExpired = await countRecentExpiredHolds(exec, session.customer.id);
-    const activeHolds = await countActiveHolds(exec, session.customer.id);
     const maxActiveHolds = Number(settings['ratelimit.active_holds_per_phone'] ?? 1);
+    const [recentExpired, activeHolds] = await Promise.all([
+      countRecentExpiredHolds(exec, session.customer.id),
+      countActiveHolds(exec, session.customer.id),
+    ]);
     if (recentExpired >= threshold || activeHolds >= maxActiveHolds + 1) {
       throw new AppError('OTP_REQUIRED', 'Verifikasi nomor HP diperlukan untuk melanjutkan.', {
         hint: 'Kami mengirim kode OTP ke WhatsApp/SMS nomor Anda.',
@@ -619,6 +621,30 @@ export interface DokuVaReconciliationSummary {
   failed: number;
 }
 
+const MAX_CONCURRENT_RECONCILIATION = 3;
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  fn: (item: T) => Promise<R>,
+  concurrency: number,
+): Promise<R[]> {
+  const results: R[] = [];
+  const executing: Promise<void>[] = [];
+  for (const item of items) {
+    const promise = fn(item).then((result) => {
+      results.push(result);
+    });
+    executing.push(promise);
+    if (executing.length >= concurrency) {
+      await Promise.race(executing);
+      const completedIndex = executing.findIndex((p) => results.length > executing.indexOf(p));
+      if (completedIndex >= 0) executing.splice(completedIndex, 1);
+    }
+  }
+  await Promise.all(executing);
+  return results;
+}
+
 /**
  * Fallback untuk notifikasi DOKU yang tidak sampai: tanyakan Check Status VA
  * untuk tagihan pending yang baru dibuat, lalu serahkan hasilnya ke pipeline
@@ -632,18 +658,23 @@ export async function reconcilePendingDokuVaPayments(
   if (getPaymentGateway().name !== 'doku') return summary;
 
   const paymentIds = await listPendingDokuVaPayments(exec, { limit: options.limit });
-  for (const paymentId of paymentIds) {
-    summary.scanned += 1;
+  if (paymentIds.length === 0) return summary;
+
+  const results = await mapWithConcurrency(paymentIds, async (paymentId) => {
     try {
       const result = await reconcilePaymentByInquiry(exec, paymentId);
       if (result.status === 'settled' && ['processed', 'duplicate', 'late_paid', 'late_unavailable'].includes(result.outcome)) {
-        summary.settled += 1;
-      } else {
-        summary.unchanged += 1;
+        return { type: 'settled' as const };
       }
+      return { type: 'unchanged' as const };
     } catch {
-      summary.failed += 1;
+      return { type: 'failed' as const };
     }
+  }, MAX_CONCURRENT_RECONCILIATION);
+
+  for (const result of results) {
+    summary.scanned += 1;
+    summary[result.type] += 1;
   }
   return summary;
 }

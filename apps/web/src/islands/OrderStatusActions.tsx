@@ -38,7 +38,14 @@ export default function OrderStatusActions(props: Props) {
       polling = true;
       try {
         const result = await apiFetch<{ order: OrderDto }>(`/orders/${encodeURIComponent(props.token)}`);
-        if (result.order.status !== 'pending_payment') window.location.reload();
+        const newStatus = result.order.status;
+        // Redirect ke halaman terima kasih hanya untuk status pembayaran sukses
+        if (newStatus === 'paid' || newStatus === 'paid_after_expiry') {
+          window.location.href = `/thank-you/${encodeURIComponent(props.token)}`;
+        } else if (newStatus !== 'pending_payment') {
+          // Untuk status lain (expired, cancelled, dll) cukup reload
+          window.location.reload();
+        }
       } catch {
         // Coba lagi pada interval berikutnya.
       } finally {

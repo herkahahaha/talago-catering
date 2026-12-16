@@ -17,7 +17,7 @@ import {
   normalizeDokuQrisInquiryResponse,
   normalizeDokuVaStatusResponse,
 } from './payment';
-import type { DokuQrisResponse, DokuVaResponse, DokuQrisInquiryResponse, DokuVaStatusResponse } from './payment';
+import type { DokuQrisResponse, DokuVaResponse, DokuQrisInquiryResponse, DokuVaStatusResponse, DokuVaStatusRequest, DokuQrisInquiryRequest } from './payment';
 import { createTransactionSignature, serializeDokuRequestBody } from './signature';
 import {
   buildDokuVaPaymentNotificationAcknowledgement,
@@ -146,93 +146,31 @@ export class DokuPaymentGateway implements PaymentGateway {
     }
   }
 
-  async inquireCharge(input: PaymentInquiryInput): Promise<PaymentInquiryResult> {
-    if (input.method === 'va') {
-      if (!input.channel) {
-        throw new AppError('PAYMENT_ERROR', 'Channel VA wajib untuk Check Status DOKU.');
-      }
-      try {
-        const request = buildDokuVaStatusRequest({
-          gatewayRef: input.gatewayRef,
-          channel: input.channel,
-        }, this.config);
-        const timestamp = createDokuTimestamp(this.now());
-        const accessToken = await this.tokenProvider.getAccessToken();
-        const body = serializeDokuRequestBody(request);
-        const signature = createTransactionSignature({
-          method: 'POST',
-          endpoint: DOKU_VA_STATUS_ENDPOINT,
-          accessToken,
-          body,
-          timestamp,
-          clientSecret: this.config.clientSecret,
-        });
-        const requestId = this.createExternalId();
-        if (!requestId.trim() || requestId.length > 36) {
-          throw new AppError('PAYMENT_ERROR', 'ID korelasi inquiry DOKU tidak valid.');
-        }
-        const response = await this.httpClient.request<DokuVaStatusResponse>(DOKU_VA_STATUS_ENDPOINT, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: 'Bearer ' + accessToken,
-            'x-partner-id': this.config.clientId,
-            'x-external-id': requestId,
-            'x-timestamp': timestamp,
-            'x-signature': signature,
-            'channel-id': this.config.channelId,
-          },
-          body,
-        }, { requestId });
-        return normalizeDokuVaStatusResponse(response, {
-          gatewayRef: input.gatewayRef,
-          expectedAmount: input.expectedAmount,
-          ...(input.orderNo ? { orderNo: input.orderNo } : {}),
-        });
-      } catch (error) {
-        if (error instanceof AppError) throw error;
-        if (error instanceof DokuHttpError) {
-          throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal memeriksa status VA.', {
-            cause: error,
-            details: {
-              requestId: error.requestId,
-              providerStatus: error.status,
-              ...(error.providerCode ? { providerCode: error.providerCode } : {}),
-              ...(error.providerMessage ? { providerMessage: error.providerMessage } : {}),
-            },
-          });
-        }
-        throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal memeriksa status VA.', { cause: error });
-      }
-    }
-    if (input.method !== 'qris') {
-      throw new AppError('PAYMENT_ERROR', 'Inquiry DOKU hanya tersedia untuk QRIS dan VA.');
-    }
-    if (!this.config.qris) {
-      throw new AppError('PAYMENT_ERROR', 'Konfigurasi QRIS DOKU belum lengkap.');
+  private async doInquiry<TReq, TRes, TExpected>(
+    endpoint: string,
+    buildRequest: () => TReq,
+    normalizeResponse: (response: TRes, expected: TExpected) => PaymentInquiryResult,
+    expected: TExpected,
+    errorContext: string,
+  ): Promise<PaymentInquiryResult> {
+    const request = buildRequest();
+    const timestamp = createDokuTimestamp(this.now());
+    const accessToken = await this.tokenProvider.getAccessToken();
+    const body = serializeDokuRequestBody(request);
+    const signature = createTransactionSignature({
+      method: 'POST',
+      endpoint,
+      accessToken,
+      body,
+      timestamp,
+      clientSecret: this.config.clientSecret,
+    });
+    const requestId = this.createExternalId();
+    if (!requestId.trim() || requestId.length > 36) {
+      throw new AppError('PAYMENT_ERROR', 'ID korelasi inquiry DOKU tidak valid.');
     }
     try {
-      const request = buildDokuQrisInquiryRequest({
-        gatewayRef: input.gatewayRef,
-        partnerReferenceNo: input.partnerReferenceNo,
-        merchantId: this.config.qris.merchantId,
-      });
-      const timestamp = createDokuTimestamp(this.now());
-      const accessToken = await this.tokenProvider.getAccessToken();
-      const body = serializeDokuRequestBody(request);
-      const signature = createTransactionSignature({
-        method: 'POST',
-        endpoint: DOKU_QRIS_INQUIRY_ENDPOINT,
-        accessToken,
-        body,
-        timestamp,
-        clientSecret: this.config.clientSecret,
-      });
-      const requestId = this.createExternalId();
-      if (!requestId.trim() || requestId.length > 36) {
-        throw new AppError('PAYMENT_ERROR', 'ID korelasi inquiry DOKU tidak valid.');
-      }
-      const response = await this.httpClient.request<DokuQrisInquiryResponse>(DOKU_QRIS_INQUIRY_ENDPOINT, {
+      const response = await this.httpClient.request<TRes>(endpoint, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -245,15 +183,11 @@ export class DokuPaymentGateway implements PaymentGateway {
         },
         body,
       }, { requestId });
-      return normalizeDokuQrisInquiryResponse(response, {
-        gatewayRef: input.gatewayRef,
-        partnerReferenceNo: input.partnerReferenceNo,
-        expectedAmount: input.expectedAmount,
-      });
+      return normalizeResponse(response, expected);
     } catch (error) {
       if (error instanceof AppError) throw error;
       if (error instanceof DokuHttpError) {
-        throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal memeriksa status QRIS.', {
+        throw new AppError('PAYMENT_ERROR', `Gateway DOKU gagal memeriksa status ${errorContext}.`, {
           cause: error,
           details: {
             requestId: error.requestId,
@@ -263,8 +197,42 @@ export class DokuPaymentGateway implements PaymentGateway {
           },
         });
       }
-      throw new AppError('PAYMENT_ERROR', 'Gateway DOKU gagal memeriksa status QRIS.', { cause: error });
+      throw new AppError('PAYMENT_ERROR', `Gateway DOKU gagal memeriksa status ${errorContext}.`, { cause: error });
     }
+  }
+
+  async inquireCharge(input: PaymentInquiryInput): Promise<PaymentInquiryResult> {
+    if (input.method === 'va') {
+      if (!input.channel) {
+        throw new AppError('PAYMENT_ERROR', 'Channel VA wajib untuk Check Status DOKU.');
+      }
+      const channel = input.channel;
+      return this.doInquiry<DokuVaStatusRequest, DokuVaStatusResponse, { gatewayRef: string; expectedAmount: number; orderNo?: string }>(
+        DOKU_VA_STATUS_ENDPOINT,
+        () => buildDokuVaStatusRequest({ gatewayRef: input.gatewayRef, channel }, this.config),
+        normalizeDokuVaStatusResponse,
+        { gatewayRef: input.gatewayRef, expectedAmount: input.expectedAmount, orderNo: input.orderNo },
+        'VA',
+      );
+    }
+    if (input.method !== 'qris') {
+      throw new AppError('PAYMENT_ERROR', 'Inquiry DOKU hanya tersedia untuk QRIS dan VA.');
+    }
+    const qrisConfig = this.config.qris;
+    if (!qrisConfig) {
+      throw new AppError('PAYMENT_ERROR', 'Konfigurasi QRIS DOKU belum lengkap.');
+    }
+    return this.doInquiry<DokuQrisInquiryRequest, DokuQrisInquiryResponse, { gatewayRef: string; expectedAmount: number; partnerReferenceNo: string }>(
+      DOKU_QRIS_INQUIRY_ENDPOINT,
+      () => buildDokuQrisInquiryRequest({
+        gatewayRef: input.gatewayRef,
+        partnerReferenceNo: input.partnerReferenceNo!,
+        merchantId: qrisConfig.merchantId,
+      }),
+      normalizeDokuQrisInquiryResponse,
+      { gatewayRef: input.gatewayRef, expectedAmount: input.expectedAmount, partnerReferenceNo: input.partnerReferenceNo! },
+      'QRIS',
+    );
   }
 
   verifyWebhook(rawBody: string, signature: string | null, context?: WebhookRequestContext): boolean {

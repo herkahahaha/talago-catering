@@ -1,3 +1,4 @@
+import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { WebhookRequestContext } from '../../src/modules/payments/gateways/types';
 import {
@@ -5,7 +6,6 @@ import {
   normalizeDokuVaPaymentNotification,
   verifyDokuVaNotificationSignature,
 } from '../../src/modules/payments/gateways/doku/notification';
-import { createTransactionSignature, serializeDokuRequestBody } from '../../src/modules/payments/gateways/doku/signature';
 
 const clientId = 'doku-client-id';
 const clientSecret = 'doku-client-secret';
@@ -23,6 +23,11 @@ const rawBody = `{
   "paidAmount": { "value": "125000.00", "currency": "IDR" },
   "trxDateTime": "2026-12-15T09:59:00+07:00"
 }`;
+// Independent fixture: minified body, SHA-256 digest, and final signature are
+// precomputed from DOKU's published formula, not from the code under test.
+const minifiedBody = '{"partnerServiceId":"   19008","customerNo":"9","virtualAccountNo":"   190089123456789012345678","virtualAccountName":"Pelanggan Test","trxId":"ORD-VA-123","paymentRequestId":"DOKU-PAYMENT-REQ-123","paidAmount":{"value":"125000.00","currency":"IDR"},"trxDateTime":"2026-12-15T09:59:00+07:00"}';
+const expectedDigest = '0fb68bcce9814d57b9ef491ed82da68e0ba85ca3a8c768bb561726fdae4b7ae4';
+const expectedSignature = 'hK1F7EBG7g+hhLuY2JxP8psTkHgfa7o1vtEQVeBJWIVOdUkpr6f2GBJp3NeRBAlgYiNpurqorY5XCui7cEKpdQ==';
 
 const context: WebhookRequestContext = {
   method: 'POST',
@@ -36,21 +41,33 @@ const context: WebhookRequestContext = {
   },
 };
 
-function signatureFor(body = rawBody, requestContext = context): string {
-  const parsedBody: unknown = JSON.parse(body);
-  return createTransactionSignature({
-    method: requestContext.method,
-    endpoint: requestContext.path,
-    accessToken,
-    body: serializeDokuRequestBody(parsedBody),
-    timestamp: requestContext.headers['x-timestamp']!,
-    clientSecret,
-  });
+/**
+ * Direct implementation of DOKU SNAP symmetric signature:
+ * HMAC-SHA512(clientSecret, METHOD:PATH:ACCESS_TOKEN:LOWERCASE(SHA256(minified body)):TIMESTAMP).
+ * It deliberately does not import createTransactionSignature() from the code under test.
+ */
+function signatureFromDokuFormula(requestContext: WebhookRequestContext, body = minifiedBody): string {
+  const requestTimestamp = requestContext.headers['x-timestamp'] ?? '';
+  const authorization = requestContext.headers.authorization ?? '';
+  const requestAccessToken = /^Bearer\s+(.+)$/i.exec(authorization)?.[1]?.trim() ?? '';
+  const digest = createHash('sha256').update(body, 'utf8').digest('hex');
+  const stringToSign = [
+    requestContext.method.toUpperCase(),
+    requestContext.path,
+    requestAccessToken,
+    digest,
+    requestTimestamp,
+  ].join(':');
+  return createHmac('sha512', clientSecret).update(stringToSign, 'utf8').digest('base64');
 }
 
 describe('DOKU SNAP DGPC VA notifications', () => {
   it('verifies HMAC-SHA512 against the exact merchant request-target and normalized JSON body', () => {
-    const signature = signatureFor();
+    expect(JSON.stringify(JSON.parse(rawBody))).toBe(minifiedBody);
+    expect(createHash('sha256').update(minifiedBody, 'utf8').digest('hex')).toBe(expectedDigest);
+    expect(signatureFromDokuFormula(context)).toBe(expectedSignature);
+
+    const signature = signatureFromDokuFormula(context);
     expect(verifyDokuVaNotificationSignature(rawBody, signature, context, { clientId, clientSecret })).toBe(true);
     expect(verifyDokuVaNotificationSignature(rawBody, signature, { ...context, path: '/wrong/path' }, { clientId, clientSecret })).toBe(false);
     expect(verifyDokuVaNotificationSignature(rawBody, signature, {

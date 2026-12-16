@@ -331,7 +331,8 @@ async function closePendingAttempt(
 /** Lease dispatch provider; dipakai untuk mengambil alih outbox yang macet. */
 const CHARGE_DISPATCH_LEASE_MS = 120_000;
 const CHARGE_DISPATCH_WAIT_MS = 5_000;
-const CHARGE_DISPATCH_POLL_MS = 50;
+const CHARGE_DISPATCH_POLL_MS = 200;
+const CHARGE_DISPATCH_MAX_POLLS = Math.ceil(CHARGE_DISPATCH_WAIT_MS / CHARGE_DISPATCH_POLL_MS);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -509,6 +510,7 @@ export async function dispatchPaymentCharge(
   const paymentGateway = getPaymentGateway();
   const supportsIdempotency = paymentGateway.capabilities.supportsIdempotency;
   const deadline = Date.now() + (options.waitMs ?? CHARGE_DISPATCH_WAIT_MS);
+  let polls = 0;
 
   for (;;) {
     const [payment] = await exec.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
@@ -590,8 +592,33 @@ export async function dispatchPaymentCharge(
     if (claimed) return performCharge(exec, payment, claimed, paymentGateway);
 
     if (Date.now() >= deadline) return { outcome: 'in_progress', payment };
+    if (++polls >= CHARGE_DISPATCH_MAX_POLLS) return { outcome: 'in_progress', payment };
     await sleep(CHARGE_DISPATCH_POLL_MS);
   }
+}
+
+const MAX_CONCURRENT_DISPATCH = 3;
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  fn: (item: T) => Promise<R>,
+  concurrency: number,
+): Promise<R[]> {
+  const results: R[] = [];
+  const executing: Promise<void>[] = [];
+  for (const item of items) {
+    const promise = fn(item).then((result) => {
+      results.push(result);
+    });
+    executing.push(promise);
+    if (executing.length >= concurrency) {
+      await Promise.race(executing);
+      const completedIndex = executing.findIndex((p) => results.length > executing.indexOf(p));
+      if (completedIndex >= 0) executing.splice(completedIndex, 1);
+    }
+  }
+  await Promise.all(executing);
+  return results;
 }
 
 export interface ChargeRecoverySummary {
@@ -623,13 +650,19 @@ export async function resumePendingCharges(
     .orderBy(paymentChargeOutbox.createdAt)
     .limit(options.limit ?? 20);
 
-  const summary: ChargeRecoverySummary = { scanned: 0, dispatched: 0, failed: 0, inProgress: 0 };
-  for (const row of rows) {
-    summary.scanned += 1;
+  if (rows.length === 0) return { scanned: 0, dispatched: 0, failed: 0, inProgress: 0 };
+
+  const results = await mapWithConcurrency(rows, async (row) => {
     const result = await dispatchPaymentCharge(exec, row.paymentId, { waitMs: 0 });
-    if (result.outcome === 'dispatched') summary.dispatched += 1;
-    else if (result.outcome === 'failed') summary.failed += 1;
-    else summary.inProgress += 1;
+    if (result.outcome === 'dispatched') return 'dispatched' as const;
+    if (result.outcome === 'failed') return 'failed' as const;
+    return 'inProgress' as const;
+  }, MAX_CONCURRENT_DISPATCH);
+
+  const summary: ChargeRecoverySummary = { scanned: 0, dispatched: 0, failed: 0, inProgress: 0 };
+  for (const result of results) {
+    summary.scanned += 1;
+    summary[result] += 1;
   }
   return summary;
 }
