@@ -88,7 +88,6 @@ services:
       dockerfile: deploy/Dockerfile.api
     env_file:
       - env/.env.staging
-      - env/.env.staging.doku
     environment:
       ROLE: worker
     # Image API punya healthcheck HTTP untuk peran web; worker tidak membuka port.
