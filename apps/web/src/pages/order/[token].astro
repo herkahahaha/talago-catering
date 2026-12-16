@@ -68,6 +68,7 @@ const actions = order?.availableActions ?? {
   canCancelOrder: false,
   canSimulatePayment: false,
   canRegeneratePayment: false,
+  regenerationMethod: null,
 };
 const badgeClass = !order
   ? 'badge'
@@ -301,7 +302,7 @@ const badgeClass = !order
               paymentExpiresAt={payment?.expiresAt ?? null}
               availableActions={actions}
               orderNo={order.orderNo}
-              paymentMethod={payment?.method ?? null}
+              paymentMethod={payment?.method ?? actions.regenerationMethod}
             />
           </section>
         </aside>
