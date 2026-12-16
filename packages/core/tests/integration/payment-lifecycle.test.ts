@@ -210,6 +210,7 @@ describe('availableActions mengikuti state server', () => {
       canCancelOrder: false,
       canSimulatePayment: false,
       canRegeneratePayment: false,
+      regenerationMethod: null,
     });
   });
 });
