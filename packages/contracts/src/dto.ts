@@ -202,6 +202,8 @@ export interface OrderAvailableActionsDto {
   canCancelOrder: boolean;
   canSimulatePayment: boolean;
   canRegeneratePayment: boolean;
+  /** Metode yang dipilih server saat order belum memiliki payment attempt. */
+  regenerationMethod: PaymentMethod | null;
 }
 
 export interface OrderDto {
