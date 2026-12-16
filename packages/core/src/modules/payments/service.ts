@@ -649,7 +649,10 @@ export async function createPaymentForOrder(
     }
 
     const latest = attempts[0] ?? null;
-    const method = options.method ?? active?.method ?? latest?.method ?? 'qris';
+    const defaultMethod = paymentGateway.capabilities.methods.includes('qris')
+      ? 'qris'
+      : paymentGateway.capabilities.methods[0] ?? 'qris';
+    const method = options.method ?? active?.method ?? latest?.method ?? defaultMethod;
     assertPaymentMethodAllowed(paymentGateway, method);
     if (options.vaBank && method !== 'va') {
       throw new AppError('VALIDATION_ERROR', 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.');
