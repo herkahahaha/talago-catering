@@ -86,4 +86,6 @@ export interface PaymentGateway {
     signature: string | null,
     context?: WebhookRequestContext,
   ): PaymentNotification;
+  /** Optional provider-specific HTTP 200 acknowledgement body. */
+  buildWebhookAcknowledgement?(rawBody: string): Record<string, unknown>;
 }
