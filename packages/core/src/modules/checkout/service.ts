@@ -38,6 +38,7 @@ import {
   isSettledPayment,
   listPaymentsForOrder,
   listPendingDokuVaPayments,
+  listPendingDokuQrisPayments,
   markPaymentPaid,
   markPaymentStatus,
   markWebhookProcessed,
@@ -621,6 +622,13 @@ export interface DokuVaReconciliationSummary {
   failed: number;
 }
 
+export interface DokuQrisReconciliationSummary {
+  scanned: number;
+  settled: number;
+  unchanged: number;
+  failed: number;
+}
+
 const MAX_CONCURRENT_RECONCILIATION = 3;
 
 async function mapWithConcurrency<T, R>(
@@ -658,6 +666,40 @@ export async function reconcilePendingDokuVaPayments(
   if (getPaymentGateway().name !== 'doku') return summary;
 
   const paymentIds = await listPendingDokuVaPayments(exec, { limit: options.limit });
+  if (paymentIds.length === 0) return summary;
+
+  const results = await mapWithConcurrency(paymentIds, async (paymentId) => {
+    try {
+      const result = await reconcilePaymentByInquiry(exec, paymentId);
+      if (result.status === 'settled' && ['processed', 'duplicate', 'late_paid', 'late_unavailable'].includes(result.outcome)) {
+        return { type: 'settled' as const };
+      }
+      return { type: 'unchanged' as const };
+    } catch {
+      return { type: 'failed' as const };
+    }
+  }, MAX_CONCURRENT_RECONCILIATION);
+
+  for (const result of results) {
+    summary.scanned += 1;
+    summary[result.type] += 1;
+  }
+  return summary;
+}
+
+/**
+ * Fallback untuk notifikasi QRIS DOKU yang tidak sampai: tanyakan QRIS Query
+ * untuk tagihan pending yang baru dibuat, lalu serahkan hasilnya ke pipeline
+ * webhook yang sama. Aman dijalankan berulang oleh worker.
+ */
+export async function reconcilePendingDokuQrisPayments(
+  exec: Database,
+  options: { limit?: number } = {},
+): Promise<DokuQrisReconciliationSummary> {
+  const summary: DokuQrisReconciliationSummary = { scanned: 0, settled: 0, unchanged: 0, failed: 0 };
+  if (getPaymentGateway().name !== 'doku') return summary;
+
+  const paymentIds = await listPendingDokuQrisPayments(exec, { limit: options.limit });
   if (paymentIds.length === 0) return summary;
 
   const results = await mapWithConcurrency(paymentIds, async (paymentId) => {

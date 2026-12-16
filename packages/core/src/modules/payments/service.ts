@@ -201,6 +201,29 @@ export async function listPendingDokuVaPayments(
   return rows.map((row) => row.paymentId);
 }
 
+/** Find pending QRIS payments that have been dispatched but not yet settled, for scheduled reconciliation. */
+export async function listPendingDokuQrisPayments(
+  exec: Executor,
+  options: { limit?: number; olderThanMs?: number; maxAgeMs?: number } = {},
+): Promise<string[]> {
+  const now = Date.now();
+  const rows = await exec
+    .select({ paymentId: payments.id })
+    .from(payments)
+    .innerJoin(paymentChargeOutbox, eq(paymentChargeOutbox.paymentId, payments.id))
+    .where(and(
+      eq(payments.method, 'qris'),
+      eq(payments.status, 'pending'),
+      eq(payments.chargeState, 'created'),
+      eq(paymentChargeOutbox.status, 'dispatched'),
+      gte(payments.createdAt, new Date(now - (options.maxAgeMs ?? 30 * 60_000))),
+      lt(payments.createdAt, new Date(now - (options.olderThanMs ?? 60_000))),
+    ))
+    .orderBy(payments.createdAt)
+    .limit(options.limit ?? 20);
+  return rows.map((row) => row.paymentId);
+}
+
 /** Persist the provider reference only after an inquiry confirms that the transaction exists. */
 export async function markPaymentChargeReconciled(
   exec: Executor,

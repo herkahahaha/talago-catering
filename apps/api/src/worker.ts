@@ -10,6 +10,7 @@ import {
   pruneCaptchaChallenges,
   pruneRateLimits,
   reconcileCompletedRefunds,
+  reconcilePendingDokuQrisPayments,
   reconcilePendingDokuVaPayments,
   resumePendingCharges,
   sql,
@@ -77,8 +78,9 @@ export async function startWorker(): Promise<void> {
     void jobs;
     const charges = await resumePendingCharges(db, { limit: 20 });
     const vaStatus = await reconcilePendingDokuVaPayments(db, { limit: 20 });
-    if (charges.scanned > 0 || vaStatus.scanned > 0) {
-      log('rekonsiliasi charge selesai', { ...charges, vaStatus });
+    const qrisStatus = await reconcilePendingDokuQrisPayments(db, { limit: 20 });
+    if (charges.scanned > 0 || vaStatus.scanned > 0 || qrisStatus.scanned > 0) {
+      log('rekonsiliasi charge selesai', { ...charges, vaStatus, qrisStatus });
     }
   });
 

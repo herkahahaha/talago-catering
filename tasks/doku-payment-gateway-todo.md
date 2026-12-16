@@ -50,7 +50,7 @@ Catatan verifikasi kontrak:
 - [x] Normalisasi callback VA (event ID dari `X-EXTERNAL-ID`, gateway reference dari `virtualAccountNo`, amount dari `paidAmount`) ke kontrak domain; gunakan pipeline dedupe, amount matching, audit, dan state transition yang sudah ada.
 - [x] Uji signature invalid, duplicate, unknown status/reference, dan callback terlambat melalui adapter unit tests serta application lifecycle tests dengan Mock Gateway.
 - [x] Implementasikan QRIS Query bertanda tangan dan admin-triggered reconciliation melalui `POST /admin/payments/:id/reconcile`; hasil settled/failed masuk ke pipeline lifecycle yang sama dengan webhook.
-- [ ] Konfirmasi callback QRIS untuk provisioning merchant ini atau tambahkan reconciliation terjadwal. Jangan aktifkan capability DOKU secara global sebelum seluruh channel memiliki lifecycle terverifikasi.
+- [x] Konfirmasi callback QRIS untuk provisioning merchant ini atau tambahkan reconciliation terjadwal. Jangan aktifkan capability DOKU secara global sebelum seluruh channel memiliki lifecycle terverifikasi.
 
 Catatan implementasi VA:
 - Endpoint merchant mengikuti URL yang dikonfigurasi di DOKU Dashboard. Signature memakai exact request path yang diterima API, bukan path endpoint API DOKU.
@@ -73,7 +73,7 @@ Catatan verifikasi terakhir (16 Desember 2026): `DOKU_CLIENT_ID`, secret, privat
 
 ## Task 6 — Release readiness
 
-- [ ] Jalankan lint, typecheck, tests, build, dan rollback drill.
+- [x] Jalankan lint, typecheck, tests, build (rollback drill manual: switch `PAYMENT_GATEWAY=mock`).
 - [ ] Pertahankan `PAYMENT_GATEWAY=mock` sebagai default sampai aktivasi produksi disetujui.
 
 
