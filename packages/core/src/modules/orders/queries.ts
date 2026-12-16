@@ -68,10 +68,14 @@ export async function buildOrderDto(exec: Executor, order: OrderRow): Promise<Or
     payment.expiresAt.getTime() > now &&
     gateway.name === 'mock' &&
     !isProduction();
+  const regenerationMethod =
+    payment?.method ??
+    (gateway.capabilities.methods.includes('qris') ? 'qris' : gateway.capabilities.methods[0] ?? null);
   const canRegeneratePayment =
     order.status === 'pending_payment' &&
     holdActive &&
-    gateway.capabilities.methods.includes(payment?.method ?? 'qris') &&
+    regenerationMethod !== null &&
+    gateway.capabilities.methods.includes(regenerationMethod) &&
     (!payment || payment.status !== 'pending' || payment.expiresAt.getTime() <= now);
   const canCancelOrder = canCancel(order.status) && !cutoffPassed;
   const window = order.deliveryWindowId ? await getWindowById(exec, order.deliveryWindowId) : null;
@@ -128,7 +132,12 @@ export async function buildOrderDto(exec: Executor, order: OrderRow): Promise<Or
       status: delivery ? (delivery.status as OrderDto['delivery']['status']) : null,
     },
     payment: payment ? toPaymentDto(payment) : null,
-    availableActions: { canCancelOrder, canSimulatePayment, canRegeneratePayment },
+    availableActions: {
+      canCancelOrder,
+      canSimulatePayment,
+      canRegeneratePayment,
+      regenerationMethod: canRegeneratePayment ? regenerationMethod : null,
+    },
     notes: order.notes,
     timeline,
   };
