@@ -50,7 +50,10 @@ export class DokuPaymentGateway implements PaymentGateway {
     this.now = options.now ?? (() => new Date());
     this.createExternalId = options.createExternalId ?? (() => String(Date.now()) + String(randomInt(100_000, 999_999)));
     this.capabilities = {
-      methods: [], supportsRefund: false, supportsInquiry: false,
+      methods: [
+        'va',
+    ...(this.config.qris ? ['qris' as const] : []),
+      ], supportsRefund: false, supportsInquiry: false,
       // Capabilities are gateway-wide: QRIS inquiry exists, but VA inquiry and QRIS callback are not yet verified.
       supportsWebhook: false, supportsIdempotency: false,
     };
