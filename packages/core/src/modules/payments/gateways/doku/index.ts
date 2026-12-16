@@ -10,7 +10,11 @@ import {
 } from './payment';
 import type { DokuQrisResponse, DokuVaResponse, DokuQrisInquiryResponse } from './payment';
 import { createTransactionSignature, serializeDokuRequestBody } from './signature';
-import { normalizeDokuVaPaymentNotification, verifyDokuVaNotificationSignature } from './notification';
+import {
+  buildDokuVaPaymentNotificationAcknowledgement,
+  normalizeDokuVaPaymentNotification,
+  verifyDokuVaNotificationSignature,
+} from './notification';
 import { DokuTokenProvider } from './token';
 
 function createDokuTimestamp(date: Date): string {
@@ -207,5 +211,9 @@ export class DokuPaymentGateway implements PaymentGateway {
     context?: WebhookRequestContext,
   ): PaymentNotification {
     return normalizeDokuVaPaymentNotification(rawBody, context);
+  }
+
+  buildWebhookAcknowledgement(rawBody: string): Record<string, unknown> {
+    return buildDokuVaPaymentNotificationAcknowledgement(rawBody);
   }
 }
