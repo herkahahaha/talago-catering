@@ -1,4 +1,4 @@
-import { index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { RefundChannel, RefundStatus } from '@catering/contracts';
 
 export const refunds = pgTable(
@@ -15,6 +15,11 @@ export const refunds = pgTable(
     note: text('note'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    paymentReconciledAt: timestamp('payment_reconciled_at', { withTimezone: true }),
   },
-  (t) => [index('refunds_status_idx').on(t.status), index('refunds_order_idx').on(t.orderId)],
+  (t) => [
+    index('refunds_status_idx').on(t.status),
+    index('refunds_order_idx').on(t.orderId),
+    uniqueIndex('refunds_payment_id_uq').on(t.paymentId),
+  ],
 );

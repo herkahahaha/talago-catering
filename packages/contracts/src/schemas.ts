@@ -25,6 +25,8 @@ export const idSchema = z.uuid();
 export const orderStatusSchema = z.enum(ORDER_STATUSES);
 export const orderSourceSchema = z.enum(ORDER_SOURCES);
 export const paymentMethodSchema = z.enum(PAYMENT_METHODS);
+export const virtualAccountBankSchema = z.enum(['bca', 'bri', 'mandiri', 'bsi']);
+export type VirtualAccountBank = z.infer<typeof virtualAccountBankSchema>;
 export const paymentStatusSchema = z.enum(PAYMENT_STATUSES);
 export const refundStatusSchema = z.enum(REFUND_STATUSES);
 export const refundChannelSchema = z.enum(REFUND_CHANNELS);
@@ -108,9 +110,13 @@ export const createOrderSchema = z.object({
     recipientPhone: phoneSchema.optional(),
   }),
   paymentMethod: paymentMethodSchema,
+  vaBank: virtualAccountBankSchema.optional(),
   captchaToken: z.string().min(10).max(200),
   notes: z.string().trim().max(500).optional(),
   consent: z.literal(true),
+}).refine((value) => !value.vaBank || value.paymentMethod === 'va', {
+  message: 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.',
+  path: ['vaBank'],
 });
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
@@ -125,7 +131,8 @@ export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 
 export const paymentRetrySchema = z.object({
   method: paymentMethodSchema.optional(),
-});
+  vaBank: virtualAccountBankSchema.optional(),
+}).refine((value) => !value.vaBank || value.method === 'va', { message: 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.', path: ['vaBank'] });
 
 /* ─────────────────────────── webhook pembayaran ─────────────────────────── */
 

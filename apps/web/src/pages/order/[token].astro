@@ -52,7 +52,24 @@ const statusLabels: Record<string, string> = {
 const rank = order ? (statusRank[order.status] ?? 0) : -1;
 const isClosed = order?.status === 'expired' || order?.status === 'cancelled_refunded';
 const payment = order?.payment ?? null;
+const presentation = payment?.presentation ?? null;
 const pendingPayment = order?.status === 'pending_payment';
+const paymentMethodLabel =
+  presentation?.type === 'qris'
+    ? 'QRIS'
+    : presentation?.type === 'virtual_account'
+      ? 'Virtual Account'
+      : presentation?.type === 'redirect'
+        ? 'Halaman pembayaran'
+        : presentation?.type === 'cash'
+          ? 'Tunai / manual'
+          : 'Tagihan';
+const actions = order?.availableActions ?? {
+  canCancelOrder: false,
+  canSimulatePayment: false,
+  canRegeneratePayment: false,
+  regenerationMethod: null,
+};
 const badgeClass = !order
   ? 'badge'
   : order.status === 'delivered'
@@ -110,7 +127,9 @@ const badgeClass = !order
           )}
 
           <section class="order-card" aria-labelledby="order-timeline-title">
-            <h2 id="order-timeline-title" class="order-card-title">Perjalanan pesanan</h2>
+            <h2 id="order-timeline-title" class="order-card-title">
+              Perjalanan pesanan
+            </h2>
             <ul class="timeline">
               {timelineSteps.map((step, index) => {
                 const reached =
@@ -131,7 +150,9 @@ const badgeClass = !order
           </section>
 
           <section class="order-card" aria-labelledby="order-items-title">
-            <h2 id="order-items-title" class="order-card-title">Rincian hidangan</h2>
+            <h2 id="order-items-title" class="order-card-title">
+              Rincian hidangan
+            </h2>
             {order.items.map((item) => (
               <div class="order-row">
                 <span class="order-row-main">
@@ -158,7 +179,9 @@ const badgeClass = !order
           </section>
 
           <section class="order-card" aria-labelledby="order-delivery-title">
-            <h2 id="order-delivery-title" class="order-card-title">Pengantaran</h2>
+            <h2 id="order-delivery-title" class="order-card-title">
+              Pengantaran
+            </h2>
             <dl class="order-facts">
               <div>
                 <dt>Penerima</dt>
@@ -193,18 +216,58 @@ const badgeClass = !order
               <>
                 <span class="eyebrow">Selesaikan pembayaran</span>
                 <p class="order-pay-lead">
-                  {payment
-                    ? `Tagihan ${payment.method === 'qris' ? 'QRIS' : 'Virtual Account'}`
-                    : 'Tagihan belum dibuat'}
+                  {payment ? `Tagihan ${paymentMethodLabel}` : 'Tagihan belum dibuat'}
                 </p>
-                <span class="reference">{payment?.reference ?? '—'}</span>
+
+                {presentation?.type === 'qris' && (
+                  <div class="payment-instrument">
+                    {presentation.qrImageUrl ? (
+                      <img
+                        class="payment-qr"
+                        src={presentation.qrImageUrl}
+                        alt="Kode QR pembayaran"
+                        loading="lazy"
+                      />
+                    ) : presentation.qrPayload ? (
+                      <code class="reference">{presentation.qrPayload}</code>
+                    ) : (
+                      <span class="reference">{payment?.reference ?? '—'}</span>
+                    )}
+                  </div>
+                )}
+
+                {presentation?.type === 'virtual_account' && (
+                  <div class="payment-instrument">
+                    <small class="muted">{presentation.bankName ?? 'Virtual Account'}</small>
+                    <span class="reference">{presentation.accountNumber ?? payment?.reference ?? '—'}</span>
+                  </div>
+                )}
+
+                {presentation?.type === 'redirect' && (
+                  <p class="order-pay-note">
+                    <a class="btn btn-primary" href={presentation.checkoutUrl} target="_blank" rel="noopener">
+                      Buka halaman pembayaran
+                    </a>
+                  </p>
+                )}
+
+                {presentation?.type === 'cash' && (
+                  <p class="order-pay-note">Pembayaran tunai dicatat oleh admin setelah dana diterima.</p>
+                )}
+
+                {(presentation?.type === 'generic' || !presentation) && (
+                  <span class="reference">{payment?.reference ?? '—'}</span>
+                )}
+
                 <p class="order-pay-amount">{rp(order.total)}</p>
                 <p class="order-pay-note">
                   {payment?.expiresAt ? `Tagihan berlaku sampai ${formatTime(payment.expiresAt)}` : ''}
                 </p>
                 <p class="order-pay-note order-pay-note--soft">
                   {payment
-                    ? 'Mode simulasi aktif: gunakan tombol simulasi di bawah untuk melunasi, atau bayar lewat aplikasi bank sungguhan bila gateway asli sudah dipasang.'
+                    ? presentation?.isSimulation
+                      ? 'Mode simulasi aktif: gunakan tombol simulasi di bawah untuk melunasi, atau bayar lewat aplikasi bank sungguhan bila gateway asli sudah dipasang.'
+                      : 'Selesaikan pembayaran sebelum tagihan kedaluwarsa.'
                     : 'Muat ulang halaman beberapa saat lagi atau buat tagihan ulang.'}
                 </p>
               </>
@@ -226,15 +289,20 @@ const badgeClass = !order
           </section>
 
           <section class="order-card order-help" aria-labelledby="order-help-title">
-            <h2 id="order-help-title" class="order-card-title">Butuh bantuan?</h2>
+            <h2 id="order-help-title" class="order-card-title">
+              Butuh bantuan?
+            </h2>
             <OrderStatusActions
               client:only="solid-js"
               orderId={order.id}
               token={token ?? ''}
-              status={order.status}
               gatewayRef={payment?.gatewayRef ?? null}
+              pendingPayment={pendingPayment}
               holdExpiresAt={order.holdExpiresAt}
+              paymentExpiresAt={payment?.expiresAt ?? null}
+              availableActions={actions}
               orderNo={order.orderNo}
+              paymentMethod={payment?.method ?? actions.regenerationMethod}
             />
           </section>
         </aside>

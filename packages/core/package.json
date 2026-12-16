@@ -16,7 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/seed.ts",
-    "db:reset": "tsx src/db/reset.ts"
+    "db:reset": "tsx src/db/reset.ts",
+    "test:sandbox": "DOKU_SANDBOX_TESTS=1 vitest run tests/sandbox"
   },
   "dependencies": {
     "@catering/contracts": "workspace:*",

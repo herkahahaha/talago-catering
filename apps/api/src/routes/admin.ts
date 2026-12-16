@@ -44,6 +44,7 @@ import {
   getProductionSummary,
   getQuotationById,
   getRefundDtosForOrder,
+  reconcilePaymentByInquiry,
   setMenuAvailabilityForDate,
   setMenuAvailabilityForWeek,
   linkPurchaseOrderToOrder,
@@ -128,6 +129,14 @@ export function adminRoutes(): Hono<AppEnv> {
     const id = c.req.param('id');
     const [detail, refunds] = await Promise.all([getAdminOrderDetail(db, id), getRefundDtosForOrder(db, id)]);
     return ok(c, { ...detail, refunds });
+  });
+
+  admin.post('/payments/:id/reconcile', async (c) => {
+    const db = c.get('db');
+    const staff = await requireStaff(c, db);
+    assertRole(staff.user, ['admin']);
+    const result = await reconcilePaymentByInquiry(db, c.req.param('id'));
+    return ok(c, result);
   });
 
   admin.patch('/orders/:id/status', async (c) => {

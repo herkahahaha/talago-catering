@@ -10,6 +10,7 @@ import type {
   OrderTimelineEntryDto,
 } from '@catering/contracts';
 import type { OrderStatus } from '@catering/contracts';
+import { isProduction } from '../../env';
 import { orderItems, orderNotesInternal, orders } from './schema';
 import type { Executor } from '../../db/client';
 import { AppError, hashToken } from '../../lib/ids';
@@ -20,12 +21,18 @@ import {
   getCustomersByIds,
   searchCustomerIds,
 } from '../customers/index';
-import { getLatestPaymentForOrder, toPaymentDto } from '../payments/index';
+import {
+  getLatestPaymentForOrder,
+  getPaymentGateway,
+  listPaymentsForOrder,
+  toPaymentDto,
+} from '../payments/index';
 import { getDeliveryByOrderId, getWindowById, getWindowsByDates } from '../delivery/index';
 import { listAudit } from '../audit/index';
 import { getDayRow, toDaySummary } from '../capacity/index';
 import { signOrderViewToken, verifyOrderViewToken } from '../../lib/view-token';
 import type { OrderRow } from './service';
+import { canCancel } from './state';
 
 const TIMELINE_ACTIONS = new Set([
   'order_created',
@@ -48,6 +55,29 @@ export async function buildOrderDto(exec: Executor, order: OrderRow): Promise<Or
     .orderBy(asc(orderItems.createdAt));
 
   const payment = await getLatestPaymentForOrder(exec, order.id);
+  const now = Date.now();
+  const day = await getDayRow(exec, order.serviceDate);
+  const cutoffPassed = day ? day.cutOffAt.getTime() <= now : false;
+  const gateway = getPaymentGateway();
+  const holdActive = order.holdExpiresAt !== null && order.holdExpiresAt.getTime() > now;
+  const canSimulatePayment =
+    order.status === 'pending_payment' &&
+    holdActive &&
+    payment !== null &&
+    payment.status === 'pending' &&
+    payment.expiresAt.getTime() > now &&
+    gateway.name === 'mock' &&
+    !isProduction();
+  const regenerationMethod =
+    payment?.method ??
+    (gateway.capabilities.methods.includes('qris') ? 'qris' : gateway.capabilities.methods[0] ?? null);
+  const canRegeneratePayment =
+    order.status === 'pending_payment' &&
+    holdActive &&
+    regenerationMethod !== null &&
+    gateway.capabilities.methods.includes(regenerationMethod) &&
+    (!payment || payment.status !== 'pending' || payment.expiresAt.getTime() <= now);
+  const canCancelOrder = canCancel(order.status) && !cutoffPassed;
   const window = order.deliveryWindowId ? await getWindowById(exec, order.deliveryWindowId) : null;
   const delivery = await getDeliveryByOrderId(exec, order.id);
   const audit = await listAudit(exec, { entity: 'order', entityId: order.id, limit: 100 });
@@ -102,6 +132,12 @@ export async function buildOrderDto(exec: Executor, order: OrderRow): Promise<Or
       status: delivery ? (delivery.status as OrderDto['delivery']['status']) : null,
     },
     payment: payment ? toPaymentDto(payment) : null,
+    availableActions: {
+      canCancelOrder,
+      canSimulatePayment,
+      canRegeneratePayment,
+      regenerationMethod: canRegeneratePayment ? regenerationMethod : null,
+    },
     notes: order.notes,
     timeline,
   };
@@ -312,7 +348,8 @@ export async function getAdminOrderDetail(exec: Executor, orderId: string): Prom
   if (!row) throw new AppError('NOT_FOUND', 'Order tidak ditemukan.');
   const order = await buildOrderDto(exec, row);
   const notes = await getInternalNotes(exec, orderId);
-  return { order, internalNotes: notes, refunds: [] };
+  const paymentAttempts = (await listPaymentsForOrder(exec, orderId)).map(toPaymentDto);
+  return { order, paymentAttempts, internalNotes: notes, refunds: [] };
 }
 
 export async function listOrdersByIds(exec: Executor, ids: string[]): Promise<OrderRow[]> {

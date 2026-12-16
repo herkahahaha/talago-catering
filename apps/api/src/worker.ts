@@ -9,6 +9,10 @@ import {
   markNotificationSent,
   pruneCaptchaChallenges,
   pruneRateLimits,
+  reconcileCompletedRefunds,
+  reconcilePendingDokuQrisPayments,
+  reconcilePendingDokuVaPayments,
+  resumePendingCharges,
   sql,
   sweepExpiredHolds,
 } from '@catering/core';
@@ -40,7 +44,7 @@ export async function startWorker(): Promise<void> {
 
   await boss.start();
 
-  for (const queue of ['hold-sweep', 'notifications', 'production-lock', 'cleanup']) {
+  for (const queue of ['hold-sweep', 'notifications', 'production-lock', 'cleanup', 'payment-reconciliation', 'refund-reconciliation']) {
     await boss.createQueue(queue);
   }
 
@@ -70,6 +74,24 @@ export async function startWorker(): Promise<void> {
     }
   });
 
+  await boss.work('payment-reconciliation', async (jobs) => {
+    void jobs;
+    const charges = await resumePendingCharges(db, { limit: 20 });
+    const vaStatus = await reconcilePendingDokuVaPayments(db, { limit: 20 });
+    const qrisStatus = await reconcilePendingDokuQrisPayments(db, { limit: 20 });
+    if (charges.scanned > 0 || vaStatus.scanned > 0 || qrisStatus.scanned > 0) {
+      log('rekonsiliasi charge selesai', { ...charges, vaStatus, qrisStatus });
+    }
+  });
+
+  await boss.work('refund-reconciliation', async (jobs) => {
+    void jobs;
+    const summary = await reconcileCompletedRefunds(db, { limit: 50 });
+    if (summary.scannedCompleted > 0 || summary.queuedAwaitingManualAction > 0) {
+      log('rekonsiliasi refund selesai', { ...summary });
+    }
+  });
+
   await boss.work('production-lock', async (jobs) => {
     void jobs;
     const locked = await lockProductionIfDue(db);
@@ -87,10 +109,12 @@ export async function startWorker(): Promise<void> {
   const tz = 'Asia/Jakarta';
   await boss.schedule('hold-sweep', '* * * * *', {}, { tz });
   await boss.schedule('notifications', '* * * * *', {}, { tz });
+  await boss.schedule('payment-reconciliation', '* * * * *', {}, { tz });
+  await boss.schedule('refund-reconciliation', '*/5 * * * *', {}, { tz });
   await boss.schedule('production-lock', '*/5 * * * *', {}, { tz });
   await boss.schedule('cleanup', '0 3 * * *', {}, { tz });
 
-  log('worker siap', { queues: ['hold-sweep', 'notifications', 'production-lock', 'cleanup'] });
+  log('worker siap', { queues: ['hold-sweep', 'notifications', 'production-lock', 'cleanup', 'payment-reconciliation', 'refund-reconciliation'] });
 
   const shutdown = async (signal: string) => {
     log(`menerima ${signal}, menghentikan worker`, {});

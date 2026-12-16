@@ -1,31 +1,63 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
-import type { OrderStatus } from '@catering/contracts';
+import type { OrderAvailableActionsDto, OrderDto, PaymentMethod } from '@catering/contracts';
 import { apiFetch, ClientError } from '../lib/client';
 import { countdown } from '../lib/format';
 
 interface Props {
   orderId: string;
   token: string;
-  status: OrderStatus;
-  gatewayRef: string | null;
+  pendingPayment: boolean;
   holdExpiresAt: string | null;
+  /** Batas waktu instrumen pembayaran; terpisah dari hold order (ADR 0008 D2). */
+  paymentExpiresAt: string | null;
+  gatewayRef: string | null;
+  /** Otorisasi UX dari server; endpoint tetap memvalidasi ulang state. */
+  availableActions: OrderAvailableActionsDto;
   orderNo: string;
+  paymentMethod: PaymentMethod | null;
 }
 
 export default function OrderStatusActions(props: Props) {
   const [busy, setBusy] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  const [remaining, setRemaining] = createSignal(countdown(props.holdExpiresAt));
+  const [holdRemaining, setHoldRemaining] = createSignal(countdown(props.holdExpiresAt));
+  const [paymentRemaining, setPaymentRemaining] = createSignal(countdown(props.paymentExpiresAt));
+  const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bca');
 
   onMount(() => {
-    const timer = window.setInterval(() => setRemaining(countdown(props.holdExpiresAt)), 1000);
+    const timer = window.setInterval(() => {
+      setHoldRemaining(countdown(props.holdExpiresAt));
+      setPaymentRemaining(countdown(props.paymentExpiresAt));
+    }, 1000);
     onCleanup(() => window.clearInterval(timer));
+
+    if (!props.pendingPayment) return;
+    let polling = false;
+    const poll = window.setInterval(async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const result = await apiFetch<{ order: OrderDto }>(`/orders/${encodeURIComponent(props.token)}`);
+        const newStatus = result.order.status;
+        // Redirect ke halaman terima kasih hanya untuk status pembayaran sukses
+        if (newStatus === 'paid' || newStatus === 'paid_after_expiry') {
+          window.location.href = `/thank-you/${encodeURIComponent(props.token)}`;
+        } else if (newStatus !== 'pending_payment') {
+          // Untuk status lain (expired, cancelled, dll) cukup reload
+          window.location.reload();
+        }
+      } catch {
+        // Coba lagi pada interval berikutnya.
+      } finally {
+        polling = false;
+      }
+    }, 5000);
+    onCleanup(() => window.clearInterval(poll));
   });
 
-  const canCancel = () =>
-    props.status === 'pending_payment' || props.status === 'paid' || props.status === 'paid_after_expiry';
-  const canPay = () => props.status === 'pending_payment' && Boolean(props.gatewayRef);
-  const isDev = import.meta.env.DEV;
+  const canSimulate = () => props.availableActions.canSimulatePayment;
+  const canRegenerate = () => props.availableActions.canRegeneratePayment;
+  const canCancel = () => props.availableActions.canCancelOrder;
 
   async function simulatePayment() {
     if (!props.gatewayRef) return;
@@ -47,7 +79,10 @@ export default function OrderStatusActions(props: Props) {
     try {
       await apiFetch(`/orders/${props.orderId}/payment-retry?token=${encodeURIComponent(props.token)}`, {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          ...(props.paymentMethod ? { method: props.paymentMethod } : {}),
+          ...(props.paymentMethod === 'va' ? { vaBank: vaBank() } : {}),
+        }),
       });
       window.location.reload();
     } catch (err) {
@@ -77,14 +112,21 @@ export default function OrderStatusActions(props: Props) {
 
   return (
     <div style="display: grid; gap: 0.6rem; margin-top: 1rem">
-      <Show when={props.status === 'pending_payment'}>
+      <Show when={props.pendingPayment && props.holdExpiresAt}>
         <div class="alert alert-warn" style="display: flex; justify-content: space-between; gap: 1rem">
           <span>Sisa waktu hold</span>
-          <span class="countdown">{remaining()}</span>
+          <span class="countdown">{holdRemaining()}</span>
         </div>
       </Show>
 
-      <Show when={canPay() && isDev}>
+      <Show when={props.pendingPayment && props.paymentExpiresAt}>
+        <div class="alert alert-warn" style="display: flex; justify-content: space-between; gap: 1rem">
+          <span>Tagihan berlaku sampai</span>
+          <span class="countdown">{paymentRemaining()}</span>
+        </div>
+      </Show>
+
+      <Show when={canSimulate()}>
         <button
           type="button"
           class="btn btn-primary"
@@ -95,7 +137,19 @@ export default function OrderStatusActions(props: Props) {
         </button>
       </Show>
 
-      <Show when={props.status === 'pending_payment'}>
+      <Show when={canRegenerate() && props.paymentMethod === 'va'}>
+        <label style="display: grid; gap: 0.35rem">
+          <span class="tiny">Bank Virtual Account</span>
+          <select class="select" value={vaBank()} onChange={(event) => setVaBank(event.currentTarget.value as 'bca' | 'bri' | 'mandiri' | 'bsi')}>
+            <option value="bca">BCA</option>
+            <option value="bri">BRI</option>
+            <option value="mandiri">Mandiri</option>
+            <option value="bsi">BSI</option>
+          </select>
+        </label>
+      </Show>
+
+      <Show when={canRegenerate()}>
         <button
           type="button"
           class="btn btn-ghost"

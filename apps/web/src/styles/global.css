@@ -1840,6 +1840,24 @@
     word-break: break-word;
   }
 
+  .payment-instrument {
+    display: grid;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .payment-instrument .reference {
+    margin: 0;
+  }
+
+  .payment-qr {
+    width: min(220px, 100%);
+    height: auto;
+    border-radius: 12px;
+    background: #fff;
+    padding: 8px;
+  }
+
   .order-pay-amount {
     margin: 0 0 8px;
     font-size: 1.6rem;

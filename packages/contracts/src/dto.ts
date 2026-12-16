@@ -124,7 +124,7 @@ export interface ServiceAreaDto {
   message: string;
 }
 
-/* ── order ───────────────────────────────────────────────────────────── */
+/* ── order & payment ─────────────────────────────────────────────────── */
 
 export interface OrderItemDto {
   menuItemId: string;
@@ -134,14 +134,48 @@ export interface OrderItemDto {
   lineTotal: number;
 }
 
+/**
+ * Bentuk instrumen pembayaran yang sudah dinormalisasi untuk UI.
+ * Field spesifik instrumen nullable karena tidak semua provider/channel
+ * menyediakan QR image, nama bank, atau URL checkout.
+ */
+export type PaymentPresentationDto =
+  | {
+      type: 'qris';
+      qrPayload: string | null;
+      qrImageUrl: string | null;
+      isSimulation: boolean;
+    }
+  | {
+      type: 'virtual_account';
+      bankName: string | null;
+      accountNumber: string | null;
+      isSimulation: boolean;
+    }
+  | {
+      type: 'redirect';
+      checkoutUrl: string;
+      isSimulation: boolean;
+    }
+  | {
+      type: 'cash';
+      isSimulation: boolean;
+    }
+  | {
+      type: 'generic';
+      isSimulation: boolean;
+    };
+
 export interface PaymentInstructionsDto {
   gatewayRef: string;
   method: PaymentMethod;
   amount: number;
   expiresAt: string;
-  /** QRIS payload / nomor VA / kode bayar. */
+  /** QRIS payload / nomor VA / kode bayar. Field lama dipertahankan untuk kompatibilitas. */
   reference: string;
   instructions: string;
+  /** Detail instrumen ternormalisasi; consumer lama dapat tetap memakai field di atas. */
+  presentation: PaymentPresentationDto;
 }
 
 export interface PaymentDto {
@@ -152,13 +186,24 @@ export interface PaymentDto {
   amount: number;
   paidAt: string | null;
   expiresAt: string;
+  /** Waktu attempt dibuat; dipakai UI histori attempt. */
+  createdAt: string;
   reference: string | null;
+  presentation: PaymentPresentationDto;
 }
 
 export interface OrderTimelineEntryDto {
   status: OrderStatus | 'note';
   at: string;
   note: string | null;
+}
+
+export interface OrderAvailableActionsDto {
+  canCancelOrder: boolean;
+  canSimulatePayment: boolean;
+  canRegeneratePayment: boolean;
+  /** Metode yang dipilih server saat order belum memiliki payment attempt. */
+  regenerationMethod: PaymentMethod | null;
 }
 
 export interface OrderDto {
@@ -183,6 +228,8 @@ export interface OrderDto {
     status: DeliveryStatus | null;
   };
   payment: PaymentDto | null;
+  /** Petunjuk UX dari server; setiap action tetap divalidasi ulang oleh endpoint. */
+  availableActions?: OrderAvailableActionsDto;
   notes: string | null;
   timeline: OrderTimelineEntryDto[];
 }
@@ -315,6 +362,8 @@ export interface InternalNoteDto {
 
 export interface AdminOrderDetailDto {
   order: OrderDto;
+  /** Seluruh payment attempt, terbaru lebih dulu; histori tidak dihapus saat regenerate. */
+  paymentAttempts: PaymentDto[];
   internalNotes: InternalNoteDto[];
   refunds: RefundDto[];
 }

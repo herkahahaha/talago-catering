@@ -1,39 +1,29 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Cloudflare Quick Tunnel untuk DEVELOPMENT (gratis, tanpa token/domain).
+#
+# URL acak *.trycloudflare.com akan muncul di log. Tunnel ini hanya mengekspos
+# API agar payment gateway (mis. DOKU sandbox) dapat mengirim webhook.
+#
+#   docker compose --env-file deploy/env/.env.development \
+#     -f deploy/compose.dev.yml -f deploy/compose.tunnel.dev.yml \
+#     --profile tunnel up -d --build
+#
+# Ambil URL:
+#   docker compose -f deploy/compose.dev.yml -f deploy/compose.tunnel.dev.yml \
+#     logs -f cloudflared
+#
+# Paksa HTTP/2 untuk menghindari masalah koneksi QUIC/UDP 7844.
+# Tidak perlu CLOUDFLARED_TUNNEL_TOKEN, domain sendiri, atau akun Cloudflare.
+# ─────────────────────────────────────────────────────────────────────────────
+
 services:
-  cloudflared-web:
+  cloudflared:
     image: cloudflare/cloudflared:latest
     command:
       - tunnel
       - --no-autoupdate
-      - --url
-      - http://web:4321
-    profiles: ['tunnel']
-    depends_on:
-      web:
-        condition: service_started
-    restart: unless-stopped
-    networks:
-      - default
-
-  cloudflared-dashboard:
-    image: cloudflare/cloudflared:latest
-    command:
-      - tunnel
-      - --no-autoupdate
-      - --url
-      - http://dashboard:3001
-    profiles: ['tunnel']
-    depends_on:
-      dashboard:
-        condition: service_started
-    restart: unless-stopped
-    networks:
-      - default
-
-  cloudflared-api:
-    image: cloudflare/cloudflared:latest
-    command:
-      - tunnel
-      - --no-autoupdate
+      - --protocol
+      - http2
       - --url
       - http://api:3000
     profiles: ['tunnel']
@@ -41,5 +31,11 @@ services:
       api:
         condition: service_started
     restart: unless-stopped
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
     networks:
       - default

@@ -52,6 +52,36 @@ async function settle(gatewayRef: string, amount: number, eventId = `evt-${crypt
 }
 
 describe('checkout tamu', () => {
+  it('menyimpan pilihan bank VA dan nama customer pada outbox charge', async () => {
+    const date = addDays(todayWib(), 39);
+    await ensureDay(ctx.db, date);
+    await configureDay(ctx, date, { maxRegular: 200 });
+    const session = await guestSession(ctx, '081300000039');
+    const created = await createGuestOrder(ctx.db, {
+      input: {
+        serviceDate: date,
+        items: [
+          { menuItemId: ctx.menu.ayam.id, portions: 30 },
+          { menuItemId: ctx.menu.nasi.id, portions: 20 },
+        ],
+        delivery: { address: { line: 'Jl. Tes No. 39', district: 'Sintang Kota' } },
+        paymentMethod: 'va',
+        vaBank: 'bca',
+        captchaToken: 'token-captcha-tes',
+        consent: true,
+      },
+      session,
+      idempotencyKey: `idem-${crypto.randomUUID()}`,
+      ctx: {},
+    });
+    const payment = await getLatestPaymentForOrder(ctx.db, created.order.id);
+    expect(payment).not.toBeNull();
+    const result = await ctx.db.execute(
+      sql`SELECT channel, customer_name FROM payment_charge_outbox WHERE payment_id = ${payment!.id}`,
+    );
+    expect(result.rows[0]).toMatchObject({ channel: 'bca', customer_name: 'Pelanggan Tes' });
+  });
+
   it('membuat order dengan hold, pembayaran, dan riwayat status', async () => {
     const date = addDays(todayWib(), 30);
     await ensureDay(ctx.db, date);
@@ -181,6 +211,39 @@ describe('webhook pembayaran (PRD §4.3)', () => {
     expect((await orderState(ctx, created.order.id))?.status).toBe('pending_payment');
   });
 
+  it('mengabaikan webhook dengan gateway reference yang tidak dikenal', async () => {
+    const eventId = `evt-unknown-${crypto.randomUUID()}`;
+    const rawBody = JSON.stringify({
+      eventId,
+      gatewayRef: `UNKNOWN-${crypto.randomUUID()}`,
+      status: 'settled',
+      amount: 125000,
+    });
+    const result = await handlePaymentWebhook(ctx.db, {
+      rawBody,
+      signature: signWebhookPayload(rawBody),
+    });
+
+    expect(result.outcome).toBe('ignored');
+    const event = await ctx.db.execute(
+      sql`SELECT processed_at FROM webhook_events WHERE event_id = ${eventId}`,
+    );
+    expect(event.rows[0]).toMatchObject({ processed_at: expect.anything() });
+  });
+
+  it('menolak status webhook yang tidak dikenal sebelum membuat event', async () => {
+    const rawBody = JSON.stringify({
+      eventId: `evt-status-${crypto.randomUUID()}`,
+      gatewayRef: 'MOCK-UNKNOWN-REF',
+      status: 'pending',
+      amount: 125000,
+    });
+    await expect(handlePaymentWebhook(ctx.db, {
+      rawBody,
+      signature: signWebhookPayload(rawBody),
+    })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
   it('pembayaran telat dengan sisa kapasitas menjadi paid', async () => {
     const date = addDays(todayWib(), 34);
     await ensureDay(ctx.db, date);
@@ -249,7 +312,7 @@ describe('pembatalan & transisi status', () => {
     const refunds = await getRefundsForOrder(ctx.db, created.order.id);
     expect(refunds).toHaveLength(1);
     expect(refunds[0]?.status).toBe('queued');
-    expect((await getLatestPaymentForOrder(ctx.db, created.order.id))?.status).toBe('refunded');
+    expect((await getLatestPaymentForOrder(ctx.db, created.order.id))?.status).toBe('paid');
 
     const day = await getDayRow(ctx.db, date);
     expect(day?.reservedRegular).toBe(0);

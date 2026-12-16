@@ -28,14 +28,21 @@ import {
   type OrderRow,
 } from '../orders/index';
 import {
+  claimWebhookEvent,
   createPaymentForOrder,
+  inquirePaymentCharge,
+  markPaymentChargeReconciled,
   getLatestPaymentForOrder,
   getPaymentByGatewayRef,
   getPaymentGateway,
+  isSettledPayment,
+  listPaymentsForOrder,
+  listPendingDokuVaPayments,
+  listPendingDokuQrisPayments,
   markPaymentPaid,
   markPaymentStatus,
   markWebhookProcessed,
-  recordWebhookEvent,
+  releaseWebhookClaim,
   signWebhookPayload,
   toInstructionsDto,
 } from '../payments/index';
@@ -45,7 +52,7 @@ import { getWindowById, reserveStop } from '../delivery/index';
 import { ensureCustomer, getCustomerById, resolveServiceArea } from '../customers/index';
 import { getMenuItemsByIds, getScheduledMenuIds } from '../catalog/index';
 import { getOrderConfig, getSettingsMap } from '../settings/index';
-import { createRefund } from '../refunds/index';
+import { createRefund, getRefundsForOrder } from '../refunds/index';
 import { recordAudit } from '../audit/index';
 import { enqueueNotification } from '../notifications/index';
 
@@ -73,6 +80,7 @@ function requestHashOf(input: CreateOrderInput): string {
       items: input.items,
       delivery: input.delivery,
       paymentMethod: input.paymentMethod,
+      vaBank: input.vaBank ?? null,
       notes: input.notes ?? null,
     }),
   );
@@ -146,9 +154,11 @@ export async function createGuestOrder(
   if (session.otpVerifiedAt === null) {
     const settings = await getSettingsMap(exec);
     const threshold = Number(settings['otp.adaptive_expiry_threshold'] ?? 2);
-    const recentExpired = await countRecentExpiredHolds(exec, session.customer.id);
-    const activeHolds = await countActiveHolds(exec, session.customer.id);
     const maxActiveHolds = Number(settings['ratelimit.active_holds_per_phone'] ?? 1);
+    const [recentExpired, activeHolds] = await Promise.all([
+      countRecentExpiredHolds(exec, session.customer.id),
+      countActiveHolds(exec, session.customer.id),
+    ]);
     if (recentExpired >= threshold || activeHolds >= maxActiveHolds + 1) {
       throw new AppError('OTP_REQUIRED', 'Verifikasi nomor HP diperlukan untuk melanjutkan.', {
         hint: 'Kami mengirim kode OTP ke WhatsApp/SMS nomor Anda.',
@@ -247,7 +257,7 @@ export async function createGuestOrder(
 
   let instructions = null;
   try {
-    const created = await createPaymentForOrder(exec, order, { method: input.paymentMethod });
+    const created = await createPaymentForOrder(exec, order, { method: input.paymentMethod, vaBank: input.vaBank, customerName: input.delivery.recipientName ?? session.customer.name });
     instructions = created.instructions;
   } catch (error) {
     // Order tetap sah; pelanggan bisa membuat ulang tagihan dari halaman status.
@@ -301,6 +311,93 @@ export interface CancelOrderParams {
   requestId?: string | null;
 }
 
+/**
+ * Menyelaraskan payment attempt dengan order yang dibatalkan:
+ * - pending → expired, agar tidak tampil sebagai tagihan aktif;
+ * - paid → refund queued + refunded, tanpa duplikasi refund.
+ * Baris lama tidak dihapus, sehingga histori attempt tetap utuh.
+ */
+async function reconcilePaymentsAfterCancellation(
+  exec: Executor,
+  order: OrderRow,
+  reason: string,
+): Promise<Awaited<ReturnType<typeof listPaymentsForOrder>>> {
+  const attempts = await listPaymentsForOrder(exec, order.id);
+  const refunds = await getRefundsForOrder(exec, order.id);
+  const refundedPaymentIds = new Set(refunds.map((refund) => refund.paymentId));
+  const pendingAttempts: Awaited<ReturnType<typeof listPaymentsForOrder>> = [];
+
+  for (const payment of attempts) {
+    if (payment.status === 'pending') {
+      // External provider calls are deliberately deferred until after the
+      // order-cancellation transaction commits.
+      pendingAttempts.push(payment);
+      continue;
+    }
+
+    if (payment.status === 'paid' && !refundedPaymentIds.has(payment.id)) {
+      await createRefund(exec, {
+        orderId: order.id,
+        paymentId: payment.id,
+        amount: payment.amount,
+        reason: `Pembatalan: ${reason}`,
+      });
+      // A queued refund is not a completed refund. Keep payment status paid
+      // until completeRefund confirms the money has actually been returned.
+      refundedPaymentIds.add(payment.id);
+    }
+  }
+
+  return pendingAttempts;
+}
+
+async function cancelProviderChargesAfterCommit(
+  exec: Executor,
+  attempts: Awaited<ReturnType<typeof listPaymentsForOrder>>,
+  reason: string,
+): Promise<void> {
+  const paymentGateway = getPaymentGateway();
+
+  for (const payment of attempts) {
+    let providerCancelled = false;
+    let failure: string | null = null;
+
+    if (!paymentGateway.cancelCharge) {
+      failure = 'Gateway tidak mendukung pembatalan tagihan.';
+    } else {
+      try {
+        providerCancelled = await paymentGateway.cancelCharge({
+          gatewayRef: payment.gatewayRef,
+          reason: `Order dibatalkan: ${reason}`,
+        });
+        if (!providerCancelled) failure = 'Gateway belum mengonfirmasi pembatalan tagihan.';
+      } catch {
+        // Provider exceptions can contain request/credential details; keep audit data generic.
+        failure = 'Gateway error saat membatalkan tagihan.';
+      }
+    }
+
+    // Do not label a provider invoice expired unless cancellation is confirmed.
+    const changed = providerCancelled
+      ? await markPaymentStatus(exec, payment.id, 'expired')
+      : false;
+
+    await recordAudit(exec, {
+      actor: { type: 'system', label: 'payment-lifecycle' },
+      entity: 'payment',
+      entityId: payment.id,
+      action: changed ? 'payment_closed_by_order_cancel' : 'payment_cancel_unconfirmed',
+      before: { status: payment.status, gatewayRef: payment.gatewayRef },
+      after: {
+        status: changed ? 'expired' : 'pending',
+        providerCancelConfirmed: providerCancelled,
+        failure,
+        reason,
+      },
+    });
+  }
+}
+
 export async function cancelOrder(exec: Database, params: CancelOrderParams): Promise<OrderRow> {
   const order = params.orderId
     ? await getOrderRowById(exec, params.orderId)
@@ -313,8 +410,7 @@ export async function cancelOrder(exec: Database, params: CancelOrderParams): Pr
     throw new AppError('NOT_FOUND', 'Order tidak ditemukan pada sesi ini.');
   }
 
-  const previousStatus = order.status;
-  const updated = await withTransaction(exec, async (tx) => {
+  const result = await withTransaction(exec, async (tx) => {
     const cancelled = await cancelOrderState(tx, order, {
       actor: {
         type: params.actor.type,
@@ -326,20 +422,15 @@ export async function cancelOrder(exec: Database, params: CancelOrderParams): Pr
       byAdmin: params.byAdmin ?? false,
     });
 
-    if (previousStatus === 'paid' || previousStatus === 'paid_after_expiry') {
-      const payment = await getLatestPaymentForOrder(tx, order.id);
-      if (payment && payment.status === 'paid') {
-        await createRefund(tx, {
-          orderId: order.id,
-          paymentId: payment.id,
-          amount: payment.amount,
-          reason: `Pembatalan: ${params.reason}`,
-        });
-        await markPaymentStatus(tx, payment.id, 'refunded');
-      }
-    }
-    return cancelled;
+    const pendingAttempts = await reconcilePaymentsAfterCancellation(tx, cancelled, params.reason);
+    return { cancelled, pendingAttempts };
   });
+
+  // Provider side effects happen after the database transaction. A provider
+  // failure leaves the attempt pending so a late settlement can still be
+  // reconciled/refunded instead of falsely claiming the invoice expired.
+  await cancelProviderChargesAfterCommit(exec, result.pendingAttempts, params.reason);
+  const updated = result.cancelled;
 
   if (updated.status === 'cancelled_refunded') {
     const customer = await getCustomerById(exec, updated.customerId);
@@ -366,7 +457,28 @@ export async function cancelOrder(exec: Database, params: CancelOrderParams): Pr
 
 /* ── webhook pembayaran (PRD §4.3) ───────────────────────────────────── */
 
-export type WebhookOutcome = 'processed' | 'duplicate' | 'ignored' | 'late_paid' | 'late_unavailable';
+/** Refund idempoten per payment attempt; retry webhook tidak menggandakan refund. */
+async function ensureRefundForPayment(
+  exec: Executor,
+  input: { orderId: string; paymentId: string; amount: number; reason: string },
+): Promise<void> {
+  const refunds = await getRefundsForOrder(exec, input.orderId);
+  if (refunds.some((refund) => refund.paymentId === input.paymentId)) return;
+  await createRefund(exec, {
+    orderId: input.orderId,
+    paymentId: input.paymentId,
+    amount: input.amount,
+    reason: input.reason,
+  });
+}
+
+export type WebhookOutcome =
+  | 'processed'
+  | 'duplicate'
+  | 'ignored'
+  | 'late_paid'
+  | 'late_unavailable'
+  | 'in_progress';
 
 export interface WebhookResult {
   outcome: WebhookOutcome;
@@ -375,10 +487,14 @@ export interface WebhookResult {
 
 export async function handlePaymentWebhook(
   exec: Database,
-  input: { rawBody: string; signature: string | null },
+  input: {
+    rawBody: string;
+    signature: string | null;
+    context?: import('../payments/index').WebhookRequestContext;
+  },
 ): Promise<WebhookResult> {
   const gateway = getPaymentGateway();
-  if (!gateway.verifyWebhook(input.rawBody, input.signature)) {
+  if (!gateway.verifyWebhook(input.rawBody, input.signature, input.context)) {
     await recordAudit(exec, {
       actor: { type: 'system', label: 'webhook' },
       entity: 'payment_webhook',
@@ -391,9 +507,11 @@ export async function handlePaymentWebhook(
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(input.rawBody);
+    parsed = gateway.normalizeWebhook
+      ? gateway.normalizeWebhook(input.rawBody, input.signature, input.context)
+      : JSON.parse(input.rawBody);
   } catch {
-    throw new AppError('VALIDATION_ERROR', 'Body webhook bukan JSON valid.');
+    throw new AppError('VALIDATION_ERROR', 'Payload webhook tidak sesuai kontrak.');
   }
 
   const parsedBody = webhookPaymentSchema.safeParse(parsed);
@@ -404,17 +522,215 @@ export async function handlePaymentWebhook(
   }
   const data: WebhookPaymentInput = parsedBody.data;
 
-  const isNew = await recordWebhookEvent(exec, {
+  // Single-flight: hanya satu pemroses per event. Event yang sudah selesai
+  // dianggap duplikat; event yang sedang dipegang proses lain ditolak halus
+  // agar provider mengirim ulang nanti.
+  const claim = await claimWebhookEvent(exec, {
     eventId: data.eventId,
     gatewayRef: data.gatewayRef,
     eventType: data.status,
     payload: data as unknown as Record<string, unknown>,
   });
-  if (!isNew) return { outcome: 'duplicate' };
+  if (claim.state === 'processed') return { outcome: 'duplicate' };
+  if (claim.state === 'in_flight') return { outcome: 'in_progress' };
+
+  try {
+    return await processClaimedWebhook(exec, data, claim.leaseToken);
+  } catch (error) {
+    // Lepas lease agar retry provider dapat memproses ulang tanpa menunggu
+    // kedaluwarsa. Kegagalan pelepasan tidak menutupi error asli.
+    await releaseWebhookClaim(exec, data.eventId, claim.leaseToken, 'processing_failed').catch(() => {});
+    throw error;
+  }
+}
+
+export interface PaymentInquiryReconciliationResult {
+  status: 'settled' | 'pending' | 'refunded' | 'cancelled' | 'failed' | 'not_found';
+  outcome: WebhookOutcome | 'unchanged' | 'in_progress';
+  orderId?: string;
+}
+
+/**
+ * Reconciliation for a create request whose provider outcome is ambiguous.
+ * It never retries create-charge; it only queries DOKU and routes a confirmed
+ * terminal result through the existing webhook lifecycle pipeline.
+ */
+export async function reconcilePaymentByInquiry(
+  exec: Database,
+  paymentId: string,
+): Promise<PaymentInquiryReconciliationResult> {
+  const inquiry = await inquirePaymentCharge(exec, paymentId);
+  const { payment, gatewayRef, result } = inquiry;
+
+  if (result.status === 'not_found') {
+    await recordAudit(exec, {
+      actor: { type: 'staff', label: 'payment-reconciliation' },
+      entity: 'payment',
+      entityId: payment.id,
+      action: 'payment_inquiry_not_found',
+      after: { provider: 'doku', method: payment.method, partnerReferenceNo: inquiry.partnerReferenceNo },
+    });
+    return { status: result.status, outcome: 'unchanged', orderId: payment.orderId };
+  }
+
+  await markPaymentChargeReconciled(exec, payment.id, gatewayRef);
+
+  if (result.status === 'pending' || result.status === 'refunded') {
+    await recordAudit(exec, {
+      actor: { type: 'staff', label: 'payment-reconciliation' },
+      entity: 'payment',
+      entityId: payment.id,
+      action: 'payment_inquiry_result',
+      after: { provider: 'doku', method: payment.method, status: result.status, gatewayRef },
+    });
+    return { status: result.status, outcome: 'unchanged', orderId: payment.orderId };
+  }
+
+  const data: WebhookPaymentInput = {
+    eventId: `doku-inquiry-${payment.id}-${result.status}-${result.paidAt ?? 'no-paid-time'}`,
+    gatewayRef,
+    status: result.status === 'settled' ? 'settled' : 'failed',
+    amount: result.amount ?? payment.amount,
+    ...(result.paidAt ? { paidAt: result.paidAt } : {}),
+  };
+  const claim = await claimWebhookEvent(exec, {
+    eventId: data.eventId,
+    gatewayRef: data.gatewayRef,
+    eventType: data.status,
+    payload: data as unknown as Record<string, unknown>,
+  });
+  if (claim.state === 'processed') {
+    return { status: result.status, outcome: 'duplicate', orderId: payment.orderId };
+  }
+  if (claim.state === 'in_flight') {
+    return { status: result.status, outcome: 'in_progress', orderId: payment.orderId };
+  }
+
+  try {
+    const processed = await processClaimedWebhook(exec, data, claim.leaseToken);
+    return { status: result.status, outcome: processed.outcome, orderId: processed.orderId ?? payment.orderId };
+  } catch (error) {
+    await releaseWebhookClaim(exec, data.eventId, claim.leaseToken, 'inquiry_processing_failed').catch(() => {});
+    throw error;
+  }
+}
+
+export interface DokuVaReconciliationSummary {
+  scanned: number;
+  settled: number;
+  unchanged: number;
+  failed: number;
+}
+
+export interface DokuQrisReconciliationSummary {
+  scanned: number;
+  settled: number;
+  unchanged: number;
+  failed: number;
+}
+
+const MAX_CONCURRENT_RECONCILIATION = 3;
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  fn: (item: T) => Promise<R>,
+  concurrency: number,
+): Promise<R[]> {
+  const results: R[] = [];
+  const executing: Promise<void>[] = [];
+  for (const item of items) {
+    const promise = fn(item).then((result) => {
+      results.push(result);
+    });
+    executing.push(promise);
+    if (executing.length >= concurrency) {
+      await Promise.race(executing);
+      const completedIndex = executing.findIndex((p) => results.length > executing.indexOf(p));
+      if (completedIndex >= 0) executing.splice(completedIndex, 1);
+    }
+  }
+  await Promise.all(executing);
+  return results;
+}
+
+/**
+ * Fallback untuk notifikasi DOKU yang tidak sampai: tanyakan Check Status VA
+ * untuk tagihan pending yang baru dibuat, lalu serahkan hasilnya ke pipeline
+ * webhook yang sama. Aman dijalankan berulang oleh worker.
+ */
+export async function reconcilePendingDokuVaPayments(
+  exec: Database,
+  options: { limit?: number } = {},
+): Promise<DokuVaReconciliationSummary> {
+  const summary: DokuVaReconciliationSummary = { scanned: 0, settled: 0, unchanged: 0, failed: 0 };
+  if (getPaymentGateway().name !== 'doku') return summary;
+
+  const paymentIds = await listPendingDokuVaPayments(exec, { limit: options.limit });
+  if (paymentIds.length === 0) return summary;
+
+  const results = await mapWithConcurrency(paymentIds, async (paymentId) => {
+    try {
+      const result = await reconcilePaymentByInquiry(exec, paymentId);
+      if (result.status === 'settled' && ['processed', 'duplicate', 'late_paid', 'late_unavailable'].includes(result.outcome)) {
+        return { type: 'settled' as const };
+      }
+      return { type: 'unchanged' as const };
+    } catch {
+      return { type: 'failed' as const };
+    }
+  }, MAX_CONCURRENT_RECONCILIATION);
+
+  for (const result of results) {
+    summary.scanned += 1;
+    summary[result.type] += 1;
+  }
+  return summary;
+}
+
+/**
+ * Fallback untuk notifikasi QRIS DOKU yang tidak sampai: tanyakan QRIS Query
+ * untuk tagihan pending yang baru dibuat, lalu serahkan hasilnya ke pipeline
+ * webhook yang sama. Aman dijalankan berulang oleh worker.
+ */
+export async function reconcilePendingDokuQrisPayments(
+  exec: Database,
+  options: { limit?: number } = {},
+): Promise<DokuQrisReconciliationSummary> {
+  const summary: DokuQrisReconciliationSummary = { scanned: 0, settled: 0, unchanged: 0, failed: 0 };
+  if (getPaymentGateway().name !== 'doku') return summary;
+
+  const paymentIds = await listPendingDokuQrisPayments(exec, { limit: options.limit });
+  if (paymentIds.length === 0) return summary;
+
+  const results = await mapWithConcurrency(paymentIds, async (paymentId) => {
+    try {
+      const result = await reconcilePaymentByInquiry(exec, paymentId);
+      if (result.status === 'settled' && ['processed', 'duplicate', 'late_paid', 'late_unavailable'].includes(result.outcome)) {
+        return { type: 'settled' as const };
+      }
+      return { type: 'unchanged' as const };
+    } catch {
+      return { type: 'failed' as const };
+    }
+  }, MAX_CONCURRENT_RECONCILIATION);
+
+  for (const result of results) {
+    summary.scanned += 1;
+    summary[result.type] += 1;
+  }
+  return summary;
+}
+
+async function processClaimedWebhook(
+  exec: Database,
+  data: WebhookPaymentInput,
+  leaseToken: string,
+): Promise<WebhookResult> {
+  const markProcessed = () => markWebhookProcessed(exec, data.eventId, leaseToken);
 
   const payment = await getPaymentByGatewayRef(exec, data.gatewayRef);
   if (!payment) {
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'ignored' };
   }
   if (payment.amount !== data.amount) {
@@ -425,23 +741,23 @@ export async function handlePaymentWebhook(
       action: 'webhook_amount_mismatch',
       after: { expected: payment.amount, received: data.amount, gatewayRef: payment.gatewayRef },
     });
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'ignored', orderId: payment.orderId };
   }
 
   const order = await getOrderRowById(exec, payment.orderId);
   if (!order) {
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'ignored' };
   }
 
   if (data.status === 'failed' || data.status === 'expired') {
     // Event datang tidak berurutan: jangan menurunkan pembayaran yang sudah lunas.
     const alreadySettled =
-      payment.status === 'paid' ||
+      isSettledPayment(payment.status) ||
       ['paid', 'paid_after_expiry', 'in_production', 'out_for_delivery', 'delivered'].includes(order.status);
     if (alreadySettled) {
-      await markWebhookProcessed(exec, data.eventId);
+      await markProcessed();
       return { outcome: 'ignored', orderId: order.id };
     }
     await markPaymentStatus(exec, payment.id, data.status === 'failed' ? 'failed' : 'expired');
@@ -452,29 +768,52 @@ export async function handlePaymentWebhook(
       action: `payment_${data.status}`,
       after: { orderNo: order.orderNo, gatewayRef: payment.gatewayRef },
     });
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'processed', orderId: order.id };
   }
 
   const paidAt = data.paidAt ? new Date(data.paidAt) : new Date();
 
+  // Payment yang sudah final tidak boleh dibangkitkan/direfund ulang oleh
+  // event settled yang datang terlambat.
+  if (payment.status === 'refunded' || payment.status === 'partially_refunded') {
+    await markProcessed();
+    return { outcome: 'ignored', orderId: order.id };
+  }
+
   if (order.status === 'paid' || order.status === 'paid_after_expiry') {
-    await markWebhookProcessed(exec, data.eventId);
+    // Attempt lain ternyata ikut terbayar. Uang tetap dicatat, lalu refund
+    // dibuat sekali agar tidak ada pembayaran ganda tanpa jejak.
+    if (payment.status !== 'paid') {
+      await withTransaction(exec, async (tx) => {
+        await markPaymentPaid(tx, payment.id, {
+          paidAt,
+          payload: data as unknown as Record<string, unknown>,
+        });
+        await ensureRefundForPayment(tx, {
+          orderId: order.id,
+          paymentId: payment.id,
+          amount: payment.amount,
+          reason: 'Pembayaran ganda untuk order yang sudah lunas',
+        });
+      });
+    }
+    await markProcessed();
     return { outcome: 'duplicate', orderId: order.id };
   }
 
   if (order.status === 'cancelled_refunded') {
     await withTransaction(exec, async (tx) => {
       await markPaymentPaid(tx, payment.id, { paidAt, payload: data as unknown as Record<string, unknown> });
-      await createRefund(tx, {
+      await ensureRefundForPayment(tx, {
         orderId: order.id,
         paymentId: payment.id,
         amount: payment.amount,
         reason: 'Pembayaran masuk setelah order dibatalkan',
       });
     });
-    await markWebhookProcessed(exec, data.eventId);
-    return { outcome: 'processed', orderId: order.id };
+    await markProcessed();
+    return { outcome: payment.status === 'paid' ? 'duplicate' : 'processed', orderId: order.id };
   }
 
   const holdValid =
@@ -487,7 +826,7 @@ export async function handlePaymentWebhook(
       await markPaymentPaid(tx, payment.id, { paidAt, payload: data as unknown as Record<string, unknown> });
       await markOrderPaid(tx, order.id, { paidAt });
     });
-    await markWebhookProcessed(exec, data.eventId);
+    await markProcessed();
     return { outcome: 'processed', orderId: order.id };
   }
 
@@ -498,11 +837,20 @@ export async function handlePaymentWebhook(
     if (!fresh) throw new AppError('NOT_FOUND', 'Order tidak ditemukan.');
 
     if (fresh.status === 'paid' || fresh.status === 'paid_after_expiry') {
+      if (payment.status !== 'paid') {
+        await markPaymentPaid(tx, payment.id, { paidAt });
+        await ensureRefundForPayment(tx, {
+          orderId: order.id,
+          paymentId: payment.id,
+          amount: payment.amount,
+          reason: 'Pembayaran ganda untuk order yang sudah lunas',
+        });
+      }
       return { outcome: 'duplicate' as WebhookOutcome };
     }
     if (fresh.status === 'cancelled_refunded') {
       await markPaymentPaid(tx, payment.id, { paidAt });
-      await createRefund(tx, {
+      await ensureRefundForPayment(tx, {
         orderId: order.id,
         paymentId: payment.id,
         amount: payment.amount,
@@ -557,7 +905,7 @@ export async function handlePaymentWebhook(
     return { outcome: 'late_unavailable' as WebhookOutcome };
   });
 
-  await markWebhookProcessed(exec, data.eventId);
+  await markProcessed();
   return { outcome: late.outcome, orderId: order.id };
 }
 
@@ -571,7 +919,12 @@ export async function settleMockPayment(exec: Database, gatewayRef: string): Pro
   }
   const payment = await getPaymentByGatewayRef(exec, gatewayRef);
   if (!payment) throw new AppError('NOT_FOUND', 'Tagihan tidak ditemukan.');
-  if (payment.status === 'paid') return { outcome: 'duplicate', orderId: payment.orderId };
+  if (payment.status !== 'pending') {
+    return {
+      outcome: payment.status === 'paid' ? 'duplicate' : 'ignored',
+      orderId: payment.orderId,
+    };
+  }
 
   const body: WebhookPaymentInput = {
     eventId: `mock-${Date.now()}-${randomToken(6)}`,
@@ -589,7 +942,7 @@ export async function settleMockPayment(exec: Database, gatewayRef: string): Pro
 
 export async function retryOrderPayment(
   exec: Database,
-  input: { orderId: string; token?: string; sessionCustomerId?: string; method?: PaymentMethod },
+  input: { orderId: string; token?: string; sessionCustomerId?: string; method?: PaymentMethod; vaBank?: import('@catering/contracts').VirtualAccountBank },
 ) {
   const order = input.token
     ? await getOrderRowByToken(exec, input.token)
@@ -607,7 +960,12 @@ export async function retryOrderPayment(
     });
   }
 
-  const created = await createPaymentForOrder(exec, order, { method: input.method ?? 'qris' });
+  const customer = await getCustomerById(exec, order.customerId);
+  const created = await createPaymentForOrder(exec, order, {
+    ...(input.method ? { method: input.method } : {}),
+    ...(input.vaBank ? { vaBank: input.vaBank } : {}),
+    customerName: order.recipientName ?? customer?.name ?? '',
+  });
   await recordAudit(exec, {
     actor: { type: 'customer', id: order.customerId, label: 'Pelanggan' },
     entity: 'order',
@@ -681,7 +1039,7 @@ export async function createAdminOrder(
   });
 
   if (!hold) {
-    const createdPayment = await createPaymentForOrder(exec, order, { method: 'cash' });
+    const createdPayment = await createPaymentForOrder(exec, order, { method: 'cash', customerName: input.customerName });
     await markPaymentPaid(exec, createdPayment.payment.id, { paidAt: new Date() });
     await recordAudit(exec, {
       actor: { type: 'staff', id: actor.id, label: actor.label },

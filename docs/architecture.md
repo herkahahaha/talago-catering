@@ -37,7 +37,7 @@ language: id-ID
 | `delivery` | `delivery_windows`, `deliveries` | jendela antar, stop, status kirim |
 | `customers` | `customers`, `addresses`, `guest_sessions`, `service_zones` | sesi tamu, zona, data pelanggan |
 | `orders` | `orders`, `order_items`, `idempotency_keys`, `order_notes_internal` | siklus hidup order, idempotensi, produksi |
-| `payments` | `payments`, `webhook_events` | tagihan, gateway adapter, dedupe webhook |
+| `payments` | `payments`, `payment_charge_outbox`, `webhook_events` | tagihan + histori attempt, outbox charge, gateway adapter, dedupe/lease webhook |
 | `refunds` | `refunds` | kebijakan refund manual |
 | `checkout` | — (orkestrasi) | checkout tamu, webhook, pembatalan, order admin |
 | `auth` | `staff_users`, `staff_sessions`, `otp_challenges` | login staf, sesi, OTP adaptif |
@@ -100,6 +100,32 @@ POST /orders/{id}/payment-retry → tagihan baru selama hold berlaku
 POST /orders/{id}/cancel  → sebelum cut-off; refund diantrekan bila sudah lunas
 ```
 
+Regenerate tagihan memakai lock baris order: attempt `pending` yang masih berlaku dikembalikan
+apa adanya, attempt kedaluwarsa ditutup sebagai `expired`, lalu attempt baru dibuat. Baris payment
+lama tidak dihapus sehingga histori attempt tetap tersedia untuk audit/rekonsiliasi. Pembatalan
+order menutup attempt `pending` dan mengubah attempt `paid` menjadi `refunded` dengan satu refund
+`queued`; webhook yang datang setelah pembatalan tidak menggandakan refund.
+
+Pembuatan charge memakai pola saga/outbox (ADR 0009). Transaksi DB hanya menulis baris `payments`
+(placeholder `gateway_ref`, `charge_state='pending'`) dan baris `payment_charge_outbox` berisi
+`idempotency_key`. Setelah commit, dispatch memanggil provider di luar transaksi lalu menyimpan
+reference asli. Kegagalan commit tidak pernah meninggalkan charge eksternal yatim; crash setelah
+commit dilanjutkan `resumePendingCharges()` memakai key yang sama. Outbox diklaim atomik dengan
+lease, sehingga dispatch bersamaan hanya memanggil provider sekali. Provider tanpa dukungan
+idempotensi tidak di-retry otomatis setelah outcome tidak diketahui; baris ditandai untuk
+rekonsiliasi manual.
+
+Worker `ROLE=worker` menjalankan rekonsiliasi charge setiap menit melalui pg-boss:
+`resumePendingCharges()` mengambil outbox `pending/dispatching` yang sudah melewati lease,
+kemudian melanjutkan dispatch dengan idempotency key yang sama jika provider mendukungnya.
+Refund direkonsiliasi setiap lima menit: refund `completed` yang payment-nya masih
+`paid/partially_refunded` akan menyinkronkan payment menjadi `refunded` dalam transaksi
+dan menulis audit. Kolom `payment_reconciled_at` menjadi cursor durable agar record yang
+sudah sinkron tidak terus memenuhi batch; mismatch yang tidak aman diubah tetap terbuka
+untuk investigasi manual. Refund `queued` tidak pernah diselesaikan otomatis karena pengembalian
+dana tetap dikonfirmasi manual; worker hanya menghitung yang menunggu lebih dari 24 jam
+agar kondisi tersebut terlihat di log operasional.
+
 Hold 10 menit dihitung dari `hold_expires_at`. Tidak ada job yang wajib berjalan agar kapasitas
 benar: setiap reservasi baru membersihkan hold kedaluwarsa tanggal tersebut lebih dulu.
 
@@ -121,7 +147,10 @@ Hanya transisi maju satu arah yang diizinkan lewat API admin; koreksi lain dicat
 ## 6. Webhook pembayaran (PRD §4.3)
 
 1. Verifikasi signature HMAC atas raw body → gagal: 401 + audit, tanpa efek.
-2. Dedupe `event_id` (`webhook_events` unique). Duplikat → `duplicate`, tanpa efek ganda.
+2. Dedupe `event_id` (`webhook_events` unique). Event baru diklaim dengan lease `locked_at`/
+   `locked_by`; event selesai → `duplicate`, event yang masih dipegang proses lain → `in_progress`
+   tanpa efek. Retry setelah lease kedaluwarsa (default 60 detik) boleh mengambil alih, sehingga
+   event yang tertinggal karena crash tetap dapat diselesaikan tanpa dua pemroses simultan.
    **Catatan:** Timestamp di payload **tidak divalidasi** sebagai jendela anti-replay (mis. tolak event >5 menit); hanya dedupe `event_id` yang ada.
 3. Cocokkan `gateway_ref` dan nominal; tidak cocok → diabaikan + audit.
 4. `settled`:
@@ -129,13 +158,21 @@ Hanya transisi maju satu arah yang diizinkan lewat API admin; koreksi lain dicat
    - hold sudah habis → expire lalu coba reservasi ulang atomik (termasuk stop jendela antar).
      Berhasil → `paid`. Penuh → `paid_after_expiry`, refund `queued`, notifikasi.
 5. `failed`/`expired` → status pembayaran diperbarui; hold akan kedaluwarsa normal.
-6. Setiap langkah menulis `audit_log` dan menandai event `processed_at`.
+6. Setiap langkah menulis `audit_log` dan menandai event `processed_at` hanya oleh pemegang lease.
+   Jika pemrosesan gagal, lease dilepas agar retry provider berikutnya dapat memproses ulang.
+7. Worker `payment-reconciliation` juga menanyakan Check Status untuk payment VA DOKU yang masih
+   pending dan baru dibuat (minimal 60 detik, maksimal 30 menit). Hasil `Success` yang terverifikasi
+   masuk ke pipeline yang sama dengan webhook, sehingga notifikasi yang tidak sampai tetap
+   melunasi order tanpa mengubah aturan idempotency/amount matching. Halaman status melakukan
+   polling dan memuat ulang saat status berubah.
 
 ## 7. Data & indeks penting
 
 - `orders(service_date, status)`, `orders(customer_id, created_at)`,
   `orders(hold_expires_at) WHERE status='pending_payment'`, `orders(created_ip, created_at)`.
-- `payments(gateway_ref)` unik; `webhook_events(event_id)` unik.
+- `payments(gateway_ref)` unik; `payments(charge_idempotency_key)` unik;
+  `payment_charge_outbox(payment_id)` dan `payment_charge_outbox(idempotency_key)` unik;
+  `webhook_events(event_id)` unik.
 - `daily_capacity(service_date)` primary key.
 - `menu_schedule(menu_item_id, service_date)` unik.
 - FK fisik ditambahkan lewat migrasi kustom `0001_foreign_keys.sql` agar file schema per modul

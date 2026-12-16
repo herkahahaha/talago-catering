@@ -84,7 +84,23 @@ Respons `201`:
       "items": [
         { "name": "Ayam Bakar Madu", "portions": 30, "unitPrice": 25000, "lineTotal": 750000 }
       ],
-      "payment": { "gatewayRef": "MOCK-…", "status": "pending", "method": "qris" },
+      "payment": {
+        "gatewayRef": "MOCK-…",
+        "status": "pending",
+        "method": "qris",
+        "createdAt": "…",
+        "presentation": {
+          "type": "qris",
+          "qrPayload": null,
+          "qrImageUrl": null,
+          "isSimulation": true
+        }
+      },
+      "availableActions": {
+        "canCancelOrder": true,
+        "canSimulatePayment": true,
+        "canRegeneratePayment": false
+      },
       "timeline": [{ "status": "pending_payment", "at": "…" }]
     },
     "statusToken": "…",
@@ -107,6 +123,33 @@ Catatan:
   mengembalikan order yang sama; payload berbeda → `IDEMPOTENCY_CONFLICT`.
 - Minimal order 50 porsi; batas maksimum per order adalah konfigurasi global (default 200, dapat diubah admin lewat `PUT /admin/settings/order`).
 - CAPTCHA diverifikasi sebelum reservasi; replay idempoten tidak memerlukan CAPTCHA baru.
+- `payment.presentation` adalah bentuk instrumen yang sudah dinormalisasi (`qris`, `virtual_account`,
+  `redirect`, `cash`, `generic`). Field lama (`reference`, `method`, `instructions`) tetap tersedia.
+- `availableActions` adalah otorisasi UX, bukan pengganti validasi endpoint. Nilainya dihitung dari
+  status order, hold, expiry payment, cutoff, gateway, dan environment.
+
+### Regenerate tagihan (`POST /orders/{id}/payment-retry`)
+
+- Bila masih ada attempt `pending` yang belum kedaluwarsa, response mengembalikan attempt yang sama
+  (tidak membuat tagihan aktif kedua).
+- Attempt `pending` yang sudah lewat `expiresAt` ditutup sebagai `expired` sebelum attempt baru dibuat.
+- Attempt lama tidak dihapus; seluruh baris tersimpan sebagai histori attempt untuk audit/rekonsiliasi.
+- Mengganti metode pembayaran saat tagihan lama masih aktif hanya dilakukan bila gateway mendukung
+  pembatalan tagihan. Bila tidak, API menolak dengan `INVALID_STATE` sampai tagihan lama kedaluwarsa.
+- Dua request regenerate bersamaan diserialisasi per order sehingga tidak menghasilkan dua attempt aktif.
+- Charge provider dibuat setelah transaksi DB commit (pola outbox). Bila dispatch gagal, response
+  mengembalikan `PAYMENT_ERROR` dan baris attempt tetap tersimpan sebagai histori; request berikutnya
+  membuat attempt baru. Outbox yang tertinggal karena proses berhenti dilanjutkan dengan
+  `idempotencyKey` yang sama, sehingga provider yang mendukung idempotensi tidak membuat charge ganda.
+
+### Pembatalan order (`POST /orders/{id}/cancel`)
+
+- Order `pending_payment`, `paid`, atau `paid_after_expiry` boleh dibatalkan sebelum cut-off
+  (admin boleh setelah cut-off).
+- Attempt `pending` ditutup sebagai `expired`; attempt `paid` membuat satu refund `queued` dan
+  payment menjadi `refunded`. Refund tidak dibuat dua kali untuk payment yang sama.
+- Pembayaran yang masuk setelah pembatalan tetap dicatat sebagai `paid` dan menghasilkan refund
+  sekali; order tetap `cancelled_refunded`.
 
 ### Webhook
 
@@ -124,7 +167,12 @@ Header `x-payment-signature: <hex HMAC-SHA256(rawBody, PAYMENT_WEBHOOK_SECRET)>`
 ```
 
 `status`: `settled` | `failed` | `expired`. Idempoten per `eventId`; duplikat tidak berefek ganda.
-`outcome`: `processed` | `duplicate` | `ignored` | `late_paid` | `late_unavailable`.
+`outcome`: `processed` | `duplicate` | `ignored` | `late_paid` | `late_unavailable` | `in_progress`.
+
+Pemrosesan memakai lease single-flight: event yang sedang diproses proses lain menghasilkan outcome
+internal `in_progress` dan dibalas HTTP `409 INVALID_STATE` agar provider mengirim ulang. Retry
+provider setelah lease kedaluwarsa (default 60 detik) dapat melanjutkan event yang tertinggal.
+Pemrosesan yang gagal melepas lease agar retry berikutnya bisa mencoba lagi.
 
 ## Admin
 
@@ -147,7 +195,7 @@ Semua rute admin memerlukan cookie `cg_staff` dan dibatasi 300 permintaan/menit 
 | POST | `/admin/menu` | admin | Tambah hidangan (otomatis dijadwalkan 14 hari) |
 | PATCH | `/admin/menu/{id}` | admin | Ubah hidangan / aktif-nonaktif |
 | DELETE | `/admin/menu/{id}` | admin | Nonaktifkan hidangan (soft delete) |
-| GET | `/admin/orders/{id}` | staf | Detail + catatan internal + refund |
+| GET | `/admin/orders/{id}` | staf | Detail + histori `paymentAttempts` + catatan internal + refund |
 | PATCH | `/admin/orders/{id}/status` | staf | Transisi maju (`in_production`, `out_for_delivery`, `delivered`) |
 | POST | `/admin/orders` | admin | Order manual / PO |
 | POST | `/admin/orders/{id}/notes` | staf | Catatan internal |
