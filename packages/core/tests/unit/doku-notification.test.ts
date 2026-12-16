@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WebhookRequestContext } from '../../src/modules/payments/gateways/types';
 import {
+  buildDokuVaPaymentNotificationAcknowledgement,
   normalizeDokuVaPaymentNotification,
   verifyDokuVaNotificationSignature,
 } from '../../src/modules/payments/gateways/doku/notification';
@@ -19,7 +20,6 @@ const rawBody = `{
   "virtualAccountName": "Pelanggan Test",
   "trxId": "ORD-VA-123",
   "paymentRequestId": "DOKU-PAYMENT-REQ-123",
-  "totalAmount": { "value": "125000.00", "currency": "IDR" },
   "paidAmount": { "value": "125000.00", "currency": "IDR" },
   "trxDateTime": "2026-12-15T09:59:00+07:00"
 }`;
@@ -58,6 +58,21 @@ describe('DOKU SNAP DGPC VA notifications', () => {
       headers: { ...context.headers, 'x-partner-id': 'another-client' },
     }, { clientId, clientSecret })).toBe(false);
     expect(verifyDokuVaNotificationSignature(rawBody, 'invalid-signature', context, { clientId, clientSecret })).toBe(false);
+  });
+
+  it('builds the SNAP VA acknowledgement with the required virtualAccountData', () => {
+    expect(buildDokuVaPaymentNotificationAcknowledgement(rawBody)).toEqual({
+      responseCode: '2002500',
+      responseMessage: 'Success',
+      virtualAccountData: {
+        partnerServiceId: '   19008',
+        customerNo: '9',
+        virtualAccountNo: '   190089123456789012345678',
+        virtualAccountName: 'Pelanggan Test',
+        paymentRequestId: 'DOKU-PAYMENT-REQ-123',
+        paidAmount: { value: '125000.00', currency: 'IDR' },
+      },
+    });
   });
 
   it('normalizes a paid VA callback to the provider-neutral payment event', () => {
