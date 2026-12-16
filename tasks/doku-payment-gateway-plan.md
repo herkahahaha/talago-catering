@@ -55,12 +55,12 @@ DOKU API Key dashboard tidak dimasukkan ke config SNAP karena belum ada endpoint
 
 ## Testing strategy dan acceptance criteria
 
-- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Untuk SNAP DGPC, Merchant BIN dipetakan per bank: BCA/BRI/Mandiri memakai digit terakhir sebagai Prefix Customer No, sedangkan BSI `202020` adalah pengecualian dengan Partner Service ID `2020` dan prefix `20`. Partner Service ID di-left-pad dengan spasi hingga 8 karakter. Unit test request/response QRIS dan transport adapter dengan HTTP fixture sudah ditulis; eksekusi suite masih perlu diverifikasi lokal. Credential DOKU tetap mengikuti konvensi env file staging/production yang sudah ada.
+- **DOKU unit tests** terpisah dari Mock Gateway: crypto/signature vectors, config validation, token cache/expiry, request serialization, response normalization, notification parsing, dan status mapping. Tanpa network, database, atau credential nyata. Untuk SNAP DGPC, Merchant BIN dipetakan per bank: BCA/BRI/Mandiri memakai digit terakhir sebagai Prefix Customer No, sedangkan BSI `202020` adalah pengecualian dengan Partner Service ID `2020` dan prefix `20`. Partner Service ID di-left-pad dengan spasi hingga 8 karakter. Unit test request/response QRIS dan transport adapter dengan HTTP fixture sudah ditulis dan unit/integration suites telah dilaporkan lulus pada 15 Desember 2026. Credential DOKU tetap mengikuti konvensi env file staging/production yang sudah ada.
 - **Adapter integration tests** memakai injectable HTTP transport dan deterministic fixtures untuk request/response, timeout, error mapping, webhook verification, duplicate/invalid callback, amount/reference mismatch, dan reconciliation integration.
 - **Application lifecycle tests** tetap memakai Mock Gateway untuk membuktikan checkout, persistence, settlement, failure, expiry, dan idempotency pada domain aplikasi.
 - **Provider sandbox tests** opt-in dan terpisah, membutuhkan credential dan koneksi DOKU. Suite tersedia melalui `pnpm --filter @catering/core test:sandbox`; suite ini tidak berjalan pada default unit/integration command.
 
-Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas DOKU. DOKU unit dan adapter integration tests wajib lulus terpisah.
+Mock sukses hanya acceptance metric fitur aplikasi, bukan bukti kompatibilitas DOKU. DOKU unit dan adapter integration tests wajib lulus terpisah. Status lulus unit, adapter integration, dan application lifecycle suites berasal dari konfirmasi developer; rerun sandbox setelah perubahan nominal IDR 10.000 dan koreksi regex terbaru masih pending.
 
 ## Phase 2 — DOKU client dan charge creation
 
