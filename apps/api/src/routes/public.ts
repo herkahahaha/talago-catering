@@ -286,10 +286,8 @@ export function publicRoutes(): Hono<AppEnv> {
         hint: 'Kirim ulang notifikasi beberapa saat lagi.',
       });
     }
-    if (gateway.name === 'doku') {
-      // SNAP VA notification expects the provider-specific acknowledgement body.
-      return c.json({ responseCode: '2002500', responseMessage: 'Success' }, 200);
-    }
+    const acknowledgement = gateway.buildWebhookAcknowledgement?.(rawBody);
+    if (acknowledgement) return c.json(acknowledgement, 200);
     return ok(c, { received: true, outcome: result.outcome });
   });
 
