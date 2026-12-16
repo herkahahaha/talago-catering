@@ -61,7 +61,10 @@ Catatan implementasi VA:
 
 - [x] Rerun opt-in sandbox suite setelah minimum amount IDR 10.000 dan koreksi regex (`fb0d23be24`): 4 VA tests passed (BCA/BRI/Mandiri/BSI), 1 QRIS test skipped, 0 failed. Keempat VA create terdeteksi di dashboard DOKU Sandbox.
 - [ ] Aktifkan/konfigurasikan QRIS sandbox lalu rerun QRIS create + inquiry; saat rerun terakhir test QRIS masih skipped.
-- [ ] Simulasikan pembayaran aktual dari dashboard DOKU dan verifikasi webhook delivery serta settlement; lanjutkan expiry, callback duplicate/late, amount mismatch, invalid signature, dan provider timeout. Dashboard baru mengonfirmasi VA create, belum pembayaran/settlement.
+- [x] Jalankan payment simulation melalui DOKU Sandbox Simulator (`https://sandbox.doku.com/gtw-config-v2/simulator`); developer mengonfirmasi simulasi berhasil.
+- [ ] Verifikasi webhook delivery ke endpoint Talago dan pastikan payment/order state berubah sesuai callback. Catat request headers, HTTP response, dan state DB/log sebagai bukti.
+- [ ] Uji expiry, callback duplicate/late, amount mismatch, invalid signature, dan provider timeout.
+- [x] Settlement page sandbox tetap kosong setelah simulator payment. DOKU menyatakan akun trial/sandbox tidak menyelesaikan settlement/disbursement; Settlement Report hanya mencakup transaksi yang dananya sudah settled. Jadi settlement dashboard bukan acceptance criterion untuk sandbox.
 - [ ] Uji unknown create outcome end-to-end: outbox quarantine, block retry/metode baru, admin QRIS inquiry, settlement atau hasil not_found.
 
 Catatan verifikasi terakhir (16 Desember 2026): `DOKU_CLIENT_ID`, secret, private key, dan base URL tidak otomatis tersedia pada proses Node saat test mode berjalan. Load `deploy/env/.env.staging` ke shell sebelum menjalankan sandbox suite. Error `4017300 Unknown Client` yang sempat muncul berasal dari environment kosong, bukan nominal transaksi. Regex VA terakhir sudah dikoreksi ke `/^\d+$/` pada commit `fb0d23be24`; rerun terbaru telah dikonfirmasi: 4 VA passed, 1 QRIS skipped, 0 failed; semua VA create terlihat di dashboard DOKU Sandbox.
