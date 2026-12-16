@@ -155,6 +155,30 @@ describe('regenerate payment attempt', () => {
 });
 
 describe('availableActions mengikuti state server', () => {
+  it('menyediakan metode gateway untuk retry ketika payment belum pernah terbentuk', async () => {
+    const created = await createAdminOrder(
+      ctx.db,
+      {
+        source: 'po',
+        serviceDate: ctx.date,
+        customerName: 'Kantor Tes Payment Tanpa Tagihan',
+        customerPhone: '081234560399',
+        items: [{ menuItemId: ctx.menu.ayam.id, portions: 10 }],
+        addressLine: 'Ambil di tempat',
+        district: 'Sintang Kota',
+        paymentMethod: 'qris',
+      },
+      { id: ctx.adminId, label: 'Admin Tes' },
+    );
+
+    const order = await getOrderDtoById(ctx.db, created.order.id);
+    expect(order.payment).toBeNull();
+    expect(order.availableActions).toMatchObject({
+      canRegeneratePayment: true,
+      regenerationMethod: 'qris',
+    });
+  });
+
   it('menyesuaikan simulasi, regenerate, dan cancel dengan expiry payment', async () => {
     const created = await newQrisOrder('081234560301');
     const [first] = await listPaymentsForOrder(ctx.db, created.order.id);
@@ -164,6 +188,7 @@ describe('availableActions mengikuti state server', () => {
       canCancelOrder: true,
       canSimulatePayment: true,
       canRegeneratePayment: false,
+      regenerationMethod: null,
     });
 
     await expirePayment(first!.id);
@@ -172,6 +197,7 @@ describe('availableActions mengikuti state server', () => {
       canCancelOrder: true,
       canSimulatePayment: false,
       canRegeneratePayment: true,
+      regenerationMethod: 'qris',
     });
 
     await cancelOrder(ctx.db, {
