@@ -14,6 +14,7 @@ import { AppError, randomToken } from '../../lib/ids';
 import { getEnv } from '../../env';
 import type { PaymentGateway, PaymentInquiryInput, PaymentInquiryResult } from './gateways/types';
 import { MockPaymentGateway } from './gateways/mock';
+import { canRenewPendingQris } from './policy/renew';
 import { XenditPaymentGateway } from './gateways/xendit';
 import { MidtransPaymentGateway } from './gateways/midtrans';
 import { DokuPaymentGateway } from './gateways/doku';
@@ -100,6 +101,64 @@ export function getPaymentOptions(): PaymentOptionsDto {
     vaBanks: gateway.capabilities.methods.includes('va') ? vaBanks : [],
     qrisMaxAmount: QRIS_MAX_AMOUNT,
   };
+}
+
+/** Apakah tagihan aktif ini boleh diperbarui QR-nya alih-alih membuat tagihan baru. */
+export function canRenewActiveAttempt(
+  attempt: PaymentRow,
+  request: { method?: PaymentMethod; hasVaBank: boolean },
+  nowMs = Date.now(),
+): boolean {
+  const gateway = getPaymentGateway();
+  return canRenewPendingQris(
+    attempt,
+    { supportsRenew: typeof gateway.renewCharge === 'function' },
+    request,
+    nowMs,
+  );
+}
+
+/**
+ * Memperbarui QR pada payment QRIS yang sama lewat `renewCharge`. Provider
+ * dipanggil di luar transaksi DB (ADR 0009). Hasilnya ditulis dengan kondisi
+ * bahwa payment masih pending dan belum berubah.
+ */
+export async function renewPendingQrisPayment(
+  exec: Executor,
+  paymentId: string,
+): Promise<{ payment: PaymentRow; instructions: PaymentInstructionsDto }> {
+  const gateway = getPaymentGateway();
+  const payment = await getPaymentById(exec, paymentId);
+  if (!payment) throw new AppError('NOT_FOUND', 'Payment tidak ditemukan.');
+  if (!gateway.renewCharge || !canRenewActiveAttempt(payment, { hasVaBank: false }, Date.now())) {
+    throw new AppError('INVALID_STATE', 'Tagihan ini tidak dapat diperbarui QR-nya.');
+  }
+
+  const renewed = await gateway.renewCharge({
+    gatewayRef: payment.gatewayRef,
+    reference: payment.reference ?? payment.chargeIdempotencyKey ?? payment.gatewayRef,
+    amount: payment.amount,
+  });
+
+  const [row] = await exec
+    .update(payments)
+    .set({
+      instructions: renewed.instructions,
+      payload: renewed.payload,
+      expiresAt: renewed.expiresAt,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(payments.id, paymentId),
+        eq(payments.status, 'pending'),
+        eq(payments.chargeState, 'created'),
+        eq(payments.gatewayRef, payment.gatewayRef),
+      ),
+    )
+    .returning();
+  if (!row) throw new AppError('INVALID_STATE', 'Payment berubah saat proses perbarui QR.');
+  return { payment: row, instructions: toInstructionsDto(row) };
 }
 
 export function toPaymentDto(row: PaymentRow): PaymentDto {

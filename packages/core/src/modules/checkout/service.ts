@@ -28,9 +28,11 @@ import {
   type OrderRow,
 } from '../orders/index';
 import {
+  canRenewActiveAttempt,
   claimWebhookEvent,
   createPaymentForOrder,
   inquirePaymentCharge,
+  renewPendingQrisPayment,
   markPaymentChargeReconciled,
   getLatestPaymentForOrder,
   getPaymentByGatewayRef,
@@ -966,6 +968,25 @@ export async function retryOrderPayment(
   }
 
   const customer = await getCustomerById(exec, order.customerId);
+
+  // QRIS pending yang masih berlaku diperbarui QR-nya pada payment yang sama.
+  // Tagihan baru hanya dibuat bila renew tidak tersedia.
+  const activeAttempts = await listPaymentsForOrder(exec, order.id);
+  const renewable = activeAttempts.find((attempt) =>
+    canRenewActiveAttempt(attempt, { ...(input.method ? { method: input.method } : {}), hasVaBank: Boolean(input.vaBank) }),
+  );
+  if (renewable) {
+    const renewed = await renewPendingQrisPayment(exec, renewable.id);
+    await recordAudit(exec, {
+      actor: { type: 'customer', id: order.customerId, label: 'Pelanggan' },
+      entity: 'order',
+      entityId: order.id,
+      action: 'payment_qr_renewed',
+      after: { orderNo: order.orderNo, gatewayRef: renewed.payment.gatewayRef, method: renewed.payment.method },
+    });
+    return renewed;
+  }
+
   const created = await createPaymentForOrder(exec, order, {
     ...(input.method ? { method: input.method } : {}),
     ...(input.vaBank ? { vaBank: input.vaBank } : {}),
