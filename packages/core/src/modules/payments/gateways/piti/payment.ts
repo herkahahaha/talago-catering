@@ -99,12 +99,20 @@ export const pitiPaymentSchema = z.object({
   paid_at: z.string().nullable().optional(),
   paid_late: z.boolean().optional(),
   review_reason: z.string().nullable().optional(),
+  // Sandbox nyata memakai field datar `va_bank`/`va_number` dan tidak mengembalikan
+  // konten QR. Bentuk bersarang `qris`/`va` dari dokumentasi tetap diterima.
+  va_bank: z.string().min(1).nullable().optional(),
+  va_number: z.string().min(1).nullable().optional(),
   qris: z
-    .object({ content: z.string().min(1), expires_at: isoDateString })
+    .object({ content: z.string().min(1).optional(), expires_at: isoDateString.optional() })
     .nullable()
     .optional(),
   va: z
-    .object({ bank: z.string().min(1), bank_name: z.string().min(1), number: z.string().min(1) })
+    .object({
+      bank: z.string().min(1),
+      bank_name: z.string().min(1).optional(),
+      number: z.string().min(1),
+    })
     .nullable()
     .optional(),
 });
@@ -114,6 +122,32 @@ export function parsePitiPayment(json: unknown): PitiPayment {
   const parsed = pitiPaymentSchema.safeParse(json);
   if (!parsed.success) throw paymentError('Respons tagihan Piti tidak valid.');
   return parsed.data;
+}
+
+const PITI_BANK_NAMES: Record<string, string> = {
+  bri: 'BRI',
+  mandiri: 'Mandiri',
+  bsi: 'BSI',
+  bca: 'BCA',
+  bni: 'BNI',
+  cimb: 'CIMB Niaga',
+  permata: 'Permata',
+  maybank: 'Maybank',
+  danamon: 'Danamon',
+};
+
+/** Mengambil bank dan nomor VA dari bentuk datar (sandbox) atau bersarang (dokumentasi). */
+function resolveVirtualAccount(
+  payment: PitiPayment,
+): { bank: string; bankName: string; number: string } | null {
+  const bank = payment.va_bank ?? payment.va?.bank;
+  const number = payment.va_number ?? payment.va?.number;
+  if (!bank || !number) return null;
+  return {
+    bank,
+    bankName: payment.va?.bank_name ?? PITI_BANK_NAMES[bank] ?? bank.toUpperCase(),
+    number,
+  };
 }
 
 /**
@@ -150,29 +184,37 @@ export function normalizePitiCreatePaymentResponse(
   };
 
   if (input.method === 'qris') {
-    if (!payment.qris) throw paymentError('Respons QRIS Piti tidak memuat QR.');
+    // Sandbox Piti tidak mengembalikan konten QR. Pembayaran lewat checkout_url.
+    if (!payment.checkout_url && !payment.qris?.content) {
+      throw paymentError('Respons QRIS Piti tidak memuat QR atau checkout_url.');
+    }
     return {
       gatewayRef: payment.id,
       reference,
       instructions: `Pindai QRIS untuk membayar ${formatRupiah(payment.total)} sebelum batas waktu tagihan.`,
       expiresAt: new Date(payment.expires_at),
-      payload: { ...sharedPayload, qrisExpiresAt: payment.qris.expires_at },
+      payload: {
+        ...sharedPayload,
+        qrisContent: payment.qris?.content ?? null,
+        qrisExpiresAt: payment.qris?.expires_at ?? null,
+      },
     };
   }
 
-  if (!payment.va || payment.va.bank !== input.channel) {
+  const va = resolveVirtualAccount(payment);
+  if (!va || va.bank !== input.channel) {
     throw paymentError('Respons Virtual Account Piti tidak sesuai bank yang dipilih.');
   }
   return {
     gatewayRef: payment.id,
     reference,
-    instructions: `Transfer tepat ${formatRupiah(payment.total)} ke Virtual Account ${payment.va.bank_name} nomor ${payment.va.number}.`,
+    instructions: `Transfer tepat ${formatRupiah(payment.total)} ke Virtual Account ${va.bankName} nomor ${va.number}.`,
     expiresAt: new Date(payment.expires_at),
     payload: {
       ...sharedPayload,
-      vaBank: payment.va.bank,
-      vaBankName: payment.va.bank_name,
-      vaNumber: payment.va.number,
+      vaBank: va.bank,
+      vaBankName: va.bankName,
+      vaNumber: va.number,
     },
   };
 }
@@ -191,7 +233,7 @@ export function normalizePitiRenewResponse(json: unknown, input: RenewChargeInpu
   const payment = parsePitiPayment(json);
 
   if (payment.id !== input.gatewayRef) throw paymentError('Respons renew QR tidak sesuai tagihan.');
-  if (payment.method !== 'qris' || !payment.qris) throw paymentError('Respons renew QR bukan QRIS.');
+  if (payment.method !== 'qris') throw paymentError('Respons renew QR bukan QRIS.');
   if (payment.status !== 'pending') throw paymentError('Status tagihan setelah renew QR tidak valid.');
   if (payment.amount !== input.amount) throw paymentError('Nominal renew QR tidak sesuai tagihan.');
 
@@ -212,7 +254,7 @@ export function normalizePitiRenewResponse(json: unknown, input: RenewChargeInpu
       net: payment.net,
       feePayer: payment.fee_payer,
       checkoutUrl: payment.checkout_url ?? null,
-      qrisExpiresAt: payment.qris.expires_at,
+      qrisExpiresAt: payment.qris?.expires_at ?? null,
     },
   };
 }
