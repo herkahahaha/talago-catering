@@ -166,6 +166,15 @@ export type PaymentPresentationDto =
       isSimulation: boolean;
     };
 
+/** Opsi pembayaran publik yang aktif pada gateway saat ini. */
+export interface PaymentOptionsDto {
+  provider: string;
+  methods: string[];
+  /** Bank VA yang diizinkan gateway aktif (lowercase), dipakai untuk memfilter pilihan bank. */
+  vaBanks: string[];
+  qrisMaxAmount: number;
+}
+
 export interface PaymentInstructionsDto {
   gatewayRef: string;
   method: PaymentMethod;

@@ -1,9 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { QRIS_MAX_AMOUNT } from '@catering/contracts';
 import type {
   PaymentDto,
   PaymentInstructionsDto,
   PaymentMethod,
+  PaymentOptionsDto,
   VirtualAccountBank,
 } from '@catering/contracts';
 import { paymentChargeOutbox, payments, webhookEvents } from './schema';
@@ -70,6 +72,34 @@ export function getPaymentGateway(): PaymentGateway {
 
 export function resetPaymentGateway(): void {
   gateway = null;
+}
+
+const DEFAULT_PUBLIC_VA_BANKS = 'bca,bri,mandiri,bsi';
+
+/**
+ * Opsi pembayaran untuk storefront. Daftar bank diambil dari konfigurasi gateway
+ * yang sama dengan validasi service, sehingga pilihan di UI tidak pernah
+ * melampaui yang akan diterima server.
+ */
+export function getPaymentOptions(): PaymentOptionsDto {
+  const gateway = getPaymentGateway();
+  const env = getEnv();
+  const rawBanks =
+    gateway.name === 'doku'
+      ? env.DOKU_VA_BANKS
+      : gateway.name === 'piti'
+        ? env.PITI_VA_BANKS
+        : DEFAULT_PUBLIC_VA_BANKS;
+  const vaBanks = rawBanks
+    .split(',')
+    .map((bank) => bank.trim().toLowerCase())
+    .filter((bank) => bank.length > 0);
+  return {
+    provider: gateway.name,
+    methods: [...gateway.capabilities.methods],
+    vaBanks: gateway.capabilities.methods.includes('va') ? vaBanks : [],
+    qrisMaxAmount: QRIS_MAX_AMOUNT,
+  };
 }
 
 export function toPaymentDto(row: PaymentRow): PaymentDto {

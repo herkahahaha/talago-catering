@@ -16,6 +16,7 @@ import {
   AppError,
   assertRateLimit,
   cancelOrder,
+  getPaymentOptions,
   countActiveHolds,
   createCaptchaChallenge,
   createGuestOrder,
@@ -63,6 +64,10 @@ export function publicRoutes(): Hono<AppEnv> {
     });
     setGuestCookie(c, result.token);
     return ok(c, result.session, 201);
+  });
+
+  routes.get('/payment-options', (c) => {
+    return ok(c, getPaymentOptions());
   });
 
   routes.get('/service-area', async (c) => {

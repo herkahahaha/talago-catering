@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onMount } from 'solid-js';
 import { QRIS_MAX_AMOUNT } from '@catering/contracts';
+import { FALLBACK_VA_BANKS, loadPaymentOptions } from '../lib/payment-options';
 import { apiFetch, ClientError } from '../lib/client';
 import { clearCart, loadCart, newIdempotencyKey, cartSubtotal, type Cart } from '../lib/cart';
 import { formatDate, rp } from '../lib/format';
@@ -49,6 +50,7 @@ export default function CheckoutFlow(props: Props) {
   const [windowId, setWindowId] = createSignal('');
   const [method, setMethod] = createSignal<'qris' | 'va'>('qris');
   const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bri');
+  const [vaBanks, setVaBanks] = createSignal<string[]>(FALLBACK_VA_BANKS);
   const [notes, setNotes] = createSignal('');
   const [consent, setConsent] = createSignal(false);
   const [challenge, setChallenge] = createSignal<Challenge | null>(null);
@@ -64,6 +66,13 @@ export default function CheckoutFlow(props: Props) {
   let retryKey = '';
 
   onMount(() => {
+    void loadPaymentOptions().then((options) => {
+      if (!options || options.vaBanks.length === 0) return;
+      setVaBanks(options.vaBanks);
+      if (!options.vaBanks.includes(vaBank())) {
+        setVaBank(options.vaBanks[0] as 'bca' | 'bri' | 'mandiri' | 'bsi');
+      }
+    });
     const saved = loadCart();
     setCart(saved && saved.items.length > 0 ? saved : null);
     setReady(true);
@@ -382,6 +391,7 @@ export default function CheckoutFlow(props: Props) {
                 </div>
                 <Show when={method() === 'va'}>
                   <div class="flex flex wrap gap-2" style="margin-top: 0.8rem">
+                    <Show when={vaBanks().includes('bca')}>
                     <label class="radio-card">
                       <input
                         type="radio"
@@ -394,6 +404,8 @@ export default function CheckoutFlow(props: Props) {
                         <strong>BCA</strong>
                       </span>
                     </label>
+                    </Show>
+                    <Show when={vaBanks().includes('bri')}>
                     <label class="radio-card">
                       <input
                         type="radio"
@@ -406,6 +418,8 @@ export default function CheckoutFlow(props: Props) {
                         <strong>BRI</strong>
                       </span>
                     </label>
+                    </Show>
+                    <Show when={vaBanks().includes('mandiri')}>
                     <label class="radio-card">
                       <input
                         type="radio"
@@ -418,6 +432,8 @@ export default function CheckoutFlow(props: Props) {
                         <strong>Mandiri</strong>
                       </span>
                     </label>
+                    </Show>
+                    <Show when={vaBanks().includes('bsi')}>
                     <label class="radio-card">
                       <input
                         type="radio"
@@ -430,6 +446,7 @@ export default function CheckoutFlow(props: Props) {
                         <strong>BSI</strong>
                       </span>
                     </label>
+                    </Show>
                   </div>
                 </Show>
                 <Show when={total() > QRIS_MAX_AMOUNT}>
