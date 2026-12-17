@@ -4,13 +4,19 @@ Plan: [`tasks/piti-payment-gateway-plan.md`](piti-payment-gateway-plan.md)
 ADR: [`docs/adr/0010-piti-payment-gateway.md`](../docs/adr/0010-piti-payment-gateway.md) (Diusulkan)  
 Branch: `feat/piti-payment-gateway`
 
-## Task 0 — Keputusan (blocker sebelum aktivasi)
+## Task 0 — Keputusan (diberikan pemilik 2026-12-17)
 
-- [ ] Tentukan arah: Piti menggantikan DOKU (ADR 0007), atau berdampingan.
-- [ ] Putuskan nasib BCA untuk VA (Piti tidak mendukung): terima pengurangan ruang lingkup, atau tetap DOKU untuk BCA.
-- [ ] Putuskan perlakuan QRIS di atas batas Rp10.000.000 terhadap order maksimum 200 porsi.
-- [ ] Putuskan `fee_payer` VA (`merchant` atau `customer`) di dashboard Piti.
-- [ ] Setujui atau revisi ADR 0010, lalu tandai ADR 0007 digantikan bila perlu (oleh keputusan yang berwenang, bukan oleh agen).
+- [x] Arah: Piti berdampingan dengan DOKU (ADR 0010 §5 nomor 1).
+- [x] BCA untuk VA tetap DOKU (nomor 2).
+- [x] QRIS di atas Rp10.000.000 ditolak. Tagihan di atas batas hanya VA (nomor 3).
+- [x] `fee_payer` VA = `merchant` (nomor 4).
+- [x] Expiry memakai yang berjalan saat ini (nomor 5).
+- [x] Regenerate QRIS memakai renew QR (nomor 6).
+- [x] Rekonsiliasi memakai webhook dan `GET` (nomor 7, pilihan agen atas delegasi).
+- [x] Header `LayerbeatPay-Signature` diterima; verifikasi sandbox tetap (nomor 8).
+- [x] Registrasi URL webhook dilakukan manual oleh pemilik (nomor 9).
+- [x] Metode bayar: QRIS dan VA `bri`, `mandiri`, `bsi` (nomor 10).
+- [ ] Pemilik menetapkan status ADR 0010 (Diusulkan → Diterima).
 
 ## Task 1 — Konfigurasi dan kontrak domain
 
@@ -83,3 +89,10 @@ Catatan batasan sandbox (lihat ADR 0010 §6 dan plan §9): simulasi selalu memba
 - [ ] Rollback diuji: `PAYMENT_GATEWAY=mock` tanpa menghapus payment historis.
 - [ ] Rekonsiliasi payment Piti yang sudah dibuat sebelum rollback.
 - [ ] `PAYMENT_GATEWAY` diubah ke `piti` hanya setelah seluruh Task 0–6 selesai dan disetujui.
+
+## Task 8 — Pekerjaan kode dari keputusan (Fase 3)
+
+- [ ] Gateway router: QRIS dan VA `bri`, `mandiri`, `bsi` lewat Piti; VA `bca` lewat DOKU. Adapter DOKU tidak diubah.
+- [ ] Policy QRIS: tolak QRIS untuk `total` di atas Rp10.000.000 di `policy/` sebelum memanggil provider. Adapter Piti sudah menolak di tingkat builder.
+- [ ] Renew QR: tambahkan operasi renew pada adapter Piti (`POST /v1/payments/{id}/qris`) dan desain pemanggilannya di kontrak `PaymentGateway`.
+- [ ] Rekonsiliasi: worker memanggil `GET /v1/payments/{id}` untuk payment Piti yang masih `pending` setelah batas waktu tertentu.

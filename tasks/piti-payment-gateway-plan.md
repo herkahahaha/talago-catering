@@ -170,18 +170,20 @@ Credential tidak boleh masuk Git, log, audit payload, atau response API (ADR 000
 
 ---
 
-## 7. Keputusan terbuka (perlu keputusan Herka)
+## 7. Keputusan pemilik (2026-12-17)
 
-1. **Arah integrasi:** Piti menggantikan DOKU (ADR 0007), atau dipasang berdampingan? Keputusan ini membutuhkan ADR baru.
-2. **BCA:** terima pengurangan ruang lingkup VA ke BRI, Mandiri, BSI, atau tetap pakai DOKU hanya untuk BCA (dua provider).
-3. **Batas QRIS Rp10.000.000:** order maksimal 200 porsi (default) bisa melebihi batas ini. Opsi: tolak QRIS di atas batas, arahkan ke VA, atau batasi order.
-4. **Fee VA:** `merchant` atau `customer`? Diatur per bank di dashboard Piti, tetapi harga di storefront harus mengikuti keputusan ini.
-5. **Expiry vs hold:** hold order 10 menit (`architecture.md` §4). Payment Piti default 3600 detik (QRIS) atau 7200 detik (VA). Usulan: set `expires_in` mengikuti sisa hold, agar tagihan tidak hidup jauh lebih lama dari reservasi. Tetap dengan pipeline `paid_after_expiry`.
-6. **Regenerate:** QRIS bisa memakai renew QR (payment sama, QR baru) atau attempt baru (ADR 0008 D5). Untuk VA hanya bisa attempt baru, dan attempt lama tetap berlaku sampai expired.
-7. **Status inquiry VA:** konfirmasi ke Piti apakah `POST /v1/payments/{id}/check` berlaku untuk VA. Tanpa ini, worker rekonsiliasi VA hanya bisa mengandalkan webhook dan `GET`.
-8. **Nama header:** konfirmasi di sandbox bahwa header yang dikirim adalah `LayerbeatPay-Signature`.
-9. **Registrasi URL webhook:** hanya lewat dashboard. API update tidak didokumentasikan. Live wajib `https`. Localhost ditolak, jadi pengembangan lokal butuh tunnel publik.
-10. **Aktivasi merchant:** metode mana yang aktif di akun (**Metode bayar**). Pilihan channel harus berasal dari konfigurasi ini, bukan dari contoh dokumentasi (ADR 0007 D3).
+Keputusan di bawah diberikan oleh pemilik (Herka). Rincian dan dampaknya ada di ADR 0010 §5. Status ADR tetap Diusulkan sampai ditetapkan.
+
+1. **Arah integrasi:** Piti dipasang **berdampingan** dengan DOKU. Provider dapat diganti lewat konfigurasi. ADR 0007 tidak digantikan.
+2. **BCA:** tetap DOKU. Piti tidak dipakai untuk BCA.
+3. **Batas QRIS Rp10.000.000:** diterima karena kebijakan Bank Indonesia. Tagihan di atas batas hanya VA.
+4. **Fee VA:** `merchant`.
+5. **Expiry:** memakai expiry yang berjalan saat ini. Tidak diselaraskan dengan hold.
+6. **Regenerate:** QRIS memakai renew QR pada payment yang sama. VA memakai attempt baru setelah expired.
+7. **Rekonsiliasi:** tradeoff terbaik dipilih agen. Webhook dan `GET /v1/payments/{id}`. Endpoint `check` ditambahkan setelah terverifikasi di sandbox.
+8. **Header signature:** `LayerbeatPay-Signature` diterima. Verifikasi nyata tetap di sandbox.
+9. **Registrasi URL webhook:** dilakukan manual oleh pemilik.
+10. **Metode bayar:** QRIS aktif. VA dengan bank `bri`, `mandiri`, `bsi` (sama dengan DOKU, tanpa BCA).
 
 ---
 

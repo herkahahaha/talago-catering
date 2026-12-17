@@ -29,7 +29,7 @@ Kendala yang ditemukan:
 
 ### D1 — Piti adalah adapter `PaymentGateway` yang berdiri sendiri
 
-Piti ditempatkan di `gateways/piti/`, mengikuti struktur `gateways/doku/`. Adapter tidak mengakses database, tidak mengubah state order, dan tidak menyimpan credential. Kontrak tetap berada di `gateways/types.ts`.
+Piti ditempatkan di `gateways/piti/`, mengikuti struktur `gateways/doku/`, dan berjalan berdampingan dengan DOKU (§5 nomor 1). Adapter tidak mengakses database, tidak mengubah state order, dan tidak menyimpan credential. Kontrak tetap berada di `gateways/types.ts`.
 
 ### D2 — Konfigurasi dibaca dari nilai yang diberikan pemanggil
 
@@ -38,7 +38,7 @@ Piti ditempatkan di `gateways/piti/`, mengikuti struktur `gateways/doku/`. Adapt
 - `PITI_API_KEY` harus berprefix `lbp_`. Mode `test` jika berprefix `lbp_test_`.
 - `PITI_WEBHOOK_SECRET` harus berprefix `whsec_`.
 - `PITI_API_BASE_URL` default `https://pay.piti.id` dan wajib `https`.
-- `PITI_VA_BANKS` dibatasi ke irisan Piti dan kontrak domain: `bri`, `mandiri`, `bsi`. `bca` ditolak dengan pesan yang menjelaskan alasannya.
+- `PITI_VA_BANKS` dibatasi ke irisan Piti dan kontrak domain: `bri`, `mandiri`, `bsi`. `bca` ditolak dengan pesan yang menjelaskan alasannya. BCA tetap lewat DOKU (§5 nomor 2 dan 10).
 
 ### D3 — Pemetaan create charge
 
@@ -64,8 +64,8 @@ Piti ditempatkan di `gateways/piti/`, mengikuti struktur `gateways/doku/`. Adapt
 - `supportsIdempotency: true`
 - `supportsWebhook: true`
 - `supportsRefund: false`. Refund tetap manual sesuai ADR 0007.
-- `supportsInquiry: false`. Inquiry tidak diekspos sampai endpoint check terverifikasi untuk QRIS dan VA.
-- `cancelCharge` tidak diimplementasikan. Regenerate VA hanya dapat membuat attempt baru setelah attempt lama kedaluwarsa (ADR 0008 D5).
+- `supportsInquiry: false`. Inquiry tidak diekspos sampai endpoint check terverifikasi untuk QRIS dan VA. Rekonsiliasi memakai webhook dan `GET /v1/payments/{id}` (lihat §5 nomor 7).
+- `cancelCharge` tidak diimplementasikan. Regenerate VA hanya dapat membuat attempt baru setelah attempt lama kedaluwarsa (ADR 0008 D5). Regenerate QRIS memakai renew QR pada payment yang sama (§5 nomor 6).
 
 ### D6 — Tidak ada aktivasi default
 
@@ -89,17 +89,31 @@ Piti ditempatkan di `gateways/piti/`, mengikuti struktur `gateways/doku/`. Adapt
 - **Retry create di dalam adapter.** Pemulihan dilakukan oleh outbox ADR 0009 agar tidak ada dua jalur retry.
 - **Memetakan `review_reason` menjadi `failed`.** Pembayaran yang sudah diterima tidak boleh ditandai gagal secara otomatis.
 
-## 5. Keputusan terbuka sebelum penerimaan
+## 5. Keputusan pemilik (2026-12-17)
 
-1. Arah integrasi: Piti menggantikan DOKU (ADR 0007), atau keduanya berjalan berdampingan.
-2. BCA: menerima pengurangan ruang lingkup VA ke BRI, Mandiri, dan BSI, atau tetap memakai DOKU untuk BCA.
-3. Batas QRIS Rp10.000.000 terhadap order maksimum 200 porsi: menolak QRIS di atas batas, mengarahkan ke VA, atau membatasi order.
-4. `fee_payer` untuk VA: `merchant` atau `customer`. Ini diatur per bank di dashboard Piti dan mempengaruhi harga yang ditampilkan.
-5. Selaraskan `expires_in` dengan hold order 10 menit (`docs/architecture.md` §4), atau biarkan payment berumur lebih panjang.
-6. Regenerate QRIS: renew QR pada payment yang sama, atau attempt baru (ADR 0008 D5).
-7. Apakah `POST /v1/payments/{id}/check` berlaku untuk VA. Jika tidak, rekonsiliasi VA hanya mengandalkan webhook dan `GET /v1/payments/{id}`.
-8. Konfirmasi di sandbox bahwa header yang dikirim adalah `LayerbeatPay-Signature`.
-9. Registrasi URL webhook hanya lewat dashboard. Live wajib `https`; localhost ditolak.
+Pemilik keputusan (Herka) menjawab keputusan terbuka sebelumnya. Nomor mengikuti daftar di `tasks/piti-payment-gateway-plan.md` §7. Status ADR ini tetap **Diusulkan** sampai pemilik menetapkannya.
+
+| # | Topik | Keputusan | Dampak pada desain |
+| :-- | :-- | :-- | :-- |
+| 1 | Arah integrasi | Piti **dipasang berdampingan** dengan DOKU. Provider dapat diganti melalui konfigurasi. ADR 0007 tidak digantikan. | Perlu mekanisme pemilihan provider per channel (lihat §5.1). |
+| 2 | BCA untuk VA | Tetap memakai DOKU. Piti tidak dipakai untuk BCA. Pemilik menerima kondisi ini selama fungsi yang berjalan tidak rusak. | Routing VA per bank. |
+| 3 | Batas QRIS Rp10.000.000 | Diterima, karena batas ini kebijakan Bank Indonesia. | QRIS tidak ditawarkan untuk tagihan di atas Rp10.000.000; tagihan di atas batas hanya VA. |
+| 4 | `fee_payer` VA | `merchant` | Total VA sama dengan `amount`. |
+| 5 | Expiry | Memakai expiry yang berjalan saat ini. Tidak diselaraskan dengan hold order. | `ChargeInput.expiresAt` tidak diubah. |
+| 6 | Regenerate | QRIS: renew QR (`POST /v1/payments/{id}/qris`) pada payment yang sama. VA: attempt baru setelah attempt lama kedaluwarsa. | Tidak ada attempt baru untuk QRIS; histori tetap tersimpan. |
+| 7 | Rekonsiliasi (`check`) | Dipilih tradeoff yang paling efektif: rekonsiliasi lewat webhook dan `GET /v1/payments/{id}`. Endpoint `check` ditambahkan setelah terverifikasi di sandbox. | `supportsInquiry` tetap `false`. |
+| 8 | Header signature | Diterima sebagai `LayerbeatPay-Signature`. Verifikasi nyata tetap dilakukan di sandbox. | Tidak ada perubahan. |
+| 9 | Registrasi URL webhook | Dilakukan manual oleh pemilik lewat dashboard. | Tidak ada otomatisasi registrasi. |
+| 10 | Metode bayar | VA: bank sama dengan DOKU, kecuali BCA (`bri`, `mandiri`, `bsi`). QRIS: aktif. | Nilai `PITI_VA_BANKS` default: `bri,mandiri,bsi`. |
+
+Catatan: keputusan 7 adalah pilihan agen atas delegasi pemilik ("ambil tradeoff yang paling efektif"). Pemilik dapat mengubahnya.
+
+### 5.1 Konsekuensi untuk implementasi (Fase 3, belum dikerjakan)
+
+- **Routing provider:** gateway router memilih adapter per channel. QRIS dan VA `bri`, `mandiri`, `bsi` lewat Piti; VA `bca` lewat DOKU. Konfigurasi `PAYMENT_GATEWAY` harus diganti dengan aturan routing yang eksplisit. Adapter DOKU tetap tidak berubah.
+- **Policy QRIS:** `policy/` menolak metode QRIS untuk `total` di atas Rp10.000.000 sebelum memanggil provider. Adapter Piti juga menolaknya (sudah diimplementasikan).
+- **Renew QR:** adapter Piti perlu operasi renew untuk regenerate QRIS. Kontrak `PaymentGateway` belum memiliki operasi ini, sehingga perlu desain tersendiri.
+- **Rekonsiliasi:** worker mengambil `GET /v1/payments/{id}` untuk payment Piti yang masih `pending`.
 
 ## 6. Verifikasi
 
