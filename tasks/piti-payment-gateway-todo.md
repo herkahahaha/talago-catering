@@ -23,8 +23,8 @@ Branch: `feat/piti-payment-gateway`
 - [x] Parsing konfigurasi Piti dari nilai env yang diberikan pemanggil (`gateways/piti/config.ts`).
 - [x] Validasi prefix API key (`lbp_`) dan webhook secret (`whsec_`), wajib `https`, dan allowlist bank VA.
 - [x] Tolak BCA untuk VA dengan pesan yang menjelaskan alasannya.
-- [ ] Tambahkan `piti` ke env enum `PAYMENT_GATEWAY` dan factory `getPaymentGateway()`. (Fase 3)
-- [ ] Tambahkan variabel `PITI_*` ke `.env.example`. (Fase 3)
+- [x] Tambahkan `piti` ke env enum `PAYMENT_GATEWAY` dan factory `getPaymentGateway()`.
+- [x] Tambahkan variabel `PITI_*` ke `.env.example` dan `deploy/env/*.example` (development, staging, production).
 
 ## Task 2 — Charge creation
 
@@ -48,7 +48,7 @@ Branch: `feat/piti-payment-gateway`
 - [x] Tolak `payment.paid` yang membawa `review_reason` agar tidak dianggap lunas.
 - [x] Normalisasi `payment.expired` ke `expired`.
 - [x] Tolak event yang tidak didukung (`refund.*`, dll.) dan payload yang tidak lengkap.
-- [ ] Route webhook provider-specific, misalnya `POST /api/v1/webhooks/payment/piti`, dengan raw body yang dipertahankan. (Fase 3)
+- [x] Route webhook membaca `LayerbeatPay-Signature` sebagai fallback. Route tetap satu (`/api/v1/webhooks/payment`) dan provider aktif menentukan verifikasi.
 - [ ] Tentukan respons HTTP untuk event tidak didukung (2xx agar Piti tidak retry, atau 4xx). (Fase 3)
 - [ ] Hubungkan `review_reason` ke alur review manual di service. (Fase 3)
 
@@ -92,7 +92,7 @@ Catatan batasan sandbox (lihat ADR 0010 §6 dan plan §9): simulasi selalu memba
 
 ## Task 8 — Pekerjaan kode dari keputusan (Fase 3)
 
-- [ ] Gateway router: QRIS dan VA `bri`, `mandiri`, `bsi` lewat Piti; VA `bca` lewat DOKU. Adapter DOKU tidak diubah.
+- [x] Tidak perlu router. Keputusan pemilik: DOKU dan Piti tetap terpisah. Provider dipilih lewat `PAYMENT_GATEWAY` (`doku`, `piti`, atau `mock`).
 - [ ] Policy QRIS: tolak QRIS untuk `total` di atas Rp10.000.000 di `policy/` sebelum memanggil provider. Adapter Piti sudah menolak di tingkat builder.
 - [x] Renew QR: operasi opsional `renewCharge` di kontrak `PaymentGateway`, diimplementasikan di adapter Piti (`POST /v1/payments/{id}/qris`), dengan 13 unit test (`piti-renew.test.ts`). Belum dihubungkan ke service regenerate. (Fase 3)
 - [ ] Rekonsiliasi: worker memanggil `GET /v1/payments/{id}` untuk payment Piti yang masih `pending` setelah batas waktu tertentu.

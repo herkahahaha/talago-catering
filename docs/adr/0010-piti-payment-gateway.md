@@ -110,9 +110,9 @@ Catatan: keputusan 7 adalah pilihan agen atas delegasi pemilik ("ambil tradeoff 
 
 ### 5.1 Konsekuensi untuk implementasi (Fase 3, belum dikerjakan)
 
-- **Routing provider:** gateway router memilih adapter per channel. QRIS dan VA `bri`, `mandiri`, `bsi` lewat Piti; VA `bca` lewat DOKU. Konfigurasi `PAYMENT_GATEWAY` harus diganti dengan aturan routing yang eksplisit. Adapter DOKU tetap tidak berubah.
+- **Pemilihan provider:** tidak memakai router per channel. DOKU dan Piti tetap terpisah, dan provider aktif dipilih lewat `PAYMENT_GATEWAY` (`doku`, `piti`, atau `mock`). Mengganti `PAYMENT_GATEWAY` berarti mengganti provider seutuhnya. Ini keputusan pemilik pada 2026-12-18.
 - **Policy QRIS:** `policy/` menolak metode QRIS untuk `total` di atas Rp10.000.000 sebelum memanggil provider. Adapter Piti juga menolaknya (sudah diimplementasikan).
-- **Renew QR:** adapter Piti perlu operasi renew untuk regenerate QRIS. Kontrak `PaymentGateway` belum memiliki operasi ini, sehingga perlu desain tersendiri.
+- **Renew QR:** operasi opsional `renewCharge` ada di kontrak dan diimplementasikan di adapter Piti. Belum dihubungkan ke alur regenerate di service.
 - **Rekonsiliasi:** worker mengambil `GET /v1/payments/{id}` untuk payment Piti yang masih `pending`.
 
 ## 6. Verifikasi
