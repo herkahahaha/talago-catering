@@ -16,7 +16,7 @@ Branch: `feat/piti-payment-gateway`
 - [x] Header `LayerbeatPay-Signature` diterima; verifikasi sandbox tetap (nomor 8).
 - [x] Registrasi URL webhook dilakukan manual oleh pemilik (nomor 9).
 - [x] Metode bayar: QRIS dan VA `bri`, `mandiri`, `bsi` (nomor 10).
-- [x] Pemilik menetapkan status ADR 0010 (Diusulkan → Diterima).
+- [ ] Pemilik menetapkan status ADR 0010 (Diusulkan → Diterima). Belum: ADR tetap `Diusulkan` sampai pemilik menetapkannya.
 
 ## Task 1 — Konfigurasi dan kontrak domain
 
@@ -35,8 +35,8 @@ Branch: `feat/piti-payment-gateway`
 - [x] Normalisasi respons: status awal `pending`, konsistensi `total`/`net` dengan `fee_payer`, dan bank VA sesuai permintaan.
 - [x] Pemetaan error: `502 payment_unavailable` (belum ada dana ditagihkan) dan kode error snake_case saja yang ditampilkan.
 - [x] Timeout dan kegagalan jaringan diperlakukan sebagai outcome tidak diketahui, tanpa retry di dalam adapter.
-- [x] Integrasikan `presentation` mapper untuk QRIS (`qris.content` sebagai payload) dan VA (nomor dan bank). (Fase 3)
-- [ ] Pastikan `resumePendingCharges()` memakai key yang sama untuk Piti. (Fase 3)
+- [x] Integrasikan `presentation` mapper: QRIS Piti sebagai tautan `checkout_url` (sandbox tidak mengembalikan konten QR), VA sebagai nama bank dan nomor. Diuji di `piti-presentation.test.ts`.
+- [ ] Pastikan `resumePendingCharges()` memakai key yang sama untuk Piti. Belum diverifikasi dengan test integrasi.
 
 ## Task 3 — Webhook
 
@@ -50,13 +50,14 @@ Branch: `feat/piti-payment-gateway`
 - [x] Tolak event yang tidak didukung (`refund.*`, dll.) dan payload yang tidak lengkap.
 - [x] Route webhook membaca `LayerbeatPay-Signature` sebagai fallback. Route tetap satu (`/api/v1/webhooks/payment`) dan provider aktif menentukan verifikasi.
 - [x] Tentukan respons HTTP untuk event tidak didukung (2xx agar Piti tidak retry, atau 4xx). (Fase 3) — `webhook.test` → 200 ignored; event tidak dikenal → 200 ignored.
-- [ ] Hubungkan `review_reason` ke alur review manual di service. (Fase 3)
+- [x] Perilaku `review_reason` didokumentasikan (ADR 0010 §2 D4): webhook dibalas error, Piti mengulang pengiriman, dan order tidak dilunasi.
+- [ ] Hubungkan `review_reason` ke alur review manual di service. Belum dikerjakan.
 
 ## Task 4 — Pemulihan dan rekonsiliasi
 
-- [ ] Verifikasi apakah `POST /v1/payments/{id}/check` berlaku untuk QRIS dan VA di sandbox.
-- [ ] Jika berlaku, implementasikan `inquireCharge` dan set `supportsInquiry: true`. Jika tidak, rekonsiliasi VA hanya lewat webhook dan `GET /v1/payments/{id}`.
-- [ ] Worker rekonsiliasi terjadwal untuk payment `pending` yang sudah melewati batas. (Fase 4)
+- [ ] Verifikasi apakah `POST /v1/payments/{id}/check` berlaku untuk QRIS dan VA di sandbox. Belum diverifikasi, sehingga tidak dipakai.
+- [x] Implementasi `inquireCharge` lewat `GET /v1/payments/{id}`, `supportsInquiry: true`. Respons GET belum divalidasi dengan sandbox (lihat fixture di Task 6).
+- [x] Worker rekonsiliasi (`reconcilePendingDokuVaPayments` dan `reconcilePendingDokuQrisPayments`) kini berjalan untuk gateway apa pun yang `supportsInquiry`. Jendela waktunya memakai nilai yang sudah ada di `listPending*`.
 - [ ] Refund tetap manual (`supportsRefund: false`). Refund otomatis menjadi pekerjaan terpisah.
 
 ## Task 5 — Unit test (tanpa jaringan, tanpa database)
@@ -66,7 +67,8 @@ Branch: `feat/piti-payment-gateway`
 - [x] `tests/unit/piti-payment.test.ts`: 23 test (builder QRIS/VA, batas nominal dan expiry, normalisasi respons, konsistensi fee).
 - [x] `tests/unit/piti-notification.test.ts`: 10 test (paid, paid_late, review_reason, expired, event tidak didukung, payload rusak).
 - [x] `tests/unit/piti-gateway.test.ts`: 15 test (header request, `Idempotency-Key`, validasi sebelum jaringan, error 502/400/500, timeout tanpa retry, webhook end-to-end dengan fetch fixture).
-- [x] Seluruh suite unit `packages/core` lulus: 16 file, 134 test.
+- [x] Seluruh suite unit `packages/core` lulus: 22 file, 175 test (per commit terakhir).
+- [x] Test sandbox fixture (`piti-sandbox-fixtures.test.ts`), presentasi (`piti-presentation.test.ts`), inquiry (`piti-inquiry.test.ts`), dan aturan renew (`payment-renew-policy.test.ts`) ditambahkan.
 - [x] `pnpm typecheck` dan `pnpm lint` lulus untuk `packages/core`.
 
 ## Task 6 — Sandbox end-to-end (opt-in, terpisah dari test default)
@@ -94,5 +96,8 @@ Catatan batasan sandbox (lihat ADR 0010 §6 dan plan §9): simulasi selalu memba
 
 - [x] Tidak perlu router. Keputusan pemilik: DOKU dan Piti tetap terpisah. Provider dipilih lewat `PAYMENT_GATEWAY` (`doku`, `piti`, atau `mock`).
 - [x] Policy QRIS: tolak QRIS untuk `total` di atas Rp10.000.000 di `policy/` sebelum memanggil provider. Adapter Piti sudah menolak di tingkat builder.
-- [x] Renew QR: operasi opsional `renewCharge` di kontrak `PaymentGateway`, diimplementasikan di adapter Piti (`POST /v1/payments/{id}/qris`), dengan 13 unit test (`piti-renew.test.ts`). Belum dihubungkan ke service regenerate. (Fase 3)
-- [ ] Rekonsiliasi: worker memanggil `GET /v1/payments/{id}` untuk payment Piti yang masih `pending` setelah batas waktu tertentu.
+- [x] Renew QR: operasi opsional `renewCharge` di kontrak `PaymentGateway`, diimplementasikan di adapter Piti (`POST /v1/payments/{id}/qris`), dengan 13 unit test (`piti-renew.test.ts`).
+- [x] Renew QR dihubungkan ke retry: `retryOrderPayment` memakai `renewPendingQrisPayment` untuk QRIS pending yang belum kedaluwarsa (`payments/policy/renew.ts`). Respons renew sandbox belum difixture; uji integrasi DB perlu dijalankan di mesin QA.
+- [x] Rekonsiliasi: worker memanggil `GET /v1/payments/{id}` untuk payment Piti yang masih `pending` (lewat inquiry yang digeneralisasi).
+- [x] BCA disembunyikan di storefront saat gateway aktif Piti (`GET /payment-options`, fallback `bri,mandiri,bsi`).
+- [ ] Uji integrasi DB untuk renew dan rekonsiliasi Piti. Belum dijalankan di lingkungan ini (Docker tidak tersedia); perlu dijalankan di mesin QA.

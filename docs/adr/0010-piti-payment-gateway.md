@@ -48,6 +48,7 @@ Piti ditempatkan di `gateways/piti/`, mengikuti struktur `gateways/doku/`, dan b
 - Validasi nominal dan bank dilakukan **sebelum** request keluar ke jaringan.
 - `ChargeResult.expiresAt` = `expires_at` payment. Untuk QRIS, `qris.expires_at` disimpan di `payload.qrisExpiresAt` sebagai penanda kapan QR perlu diperbarui lewat renew. Keputusan ini sengaja berbeda dari rancangan awal di plan, karena `payment.expiresAt` menurut ADR 0008 adalah batas waktu tagihan, bukan QR.
 - Respons create divalidasi konsistensinya: status awal harus `pending`, `total` dan `net` sesuai `fee_payer`, dan bank VA harus sama dengan yang diminta.
+- **Bentuk respons sandbox berbeda dari dokumentasi.** Sandbox mengembalikan `va_bank` dan `va_number` sebagai field datar, dan tidak mengembalikan objek `qris` (tidak ada konten QR). Normalizer menerima bentuk datar dan bentuk bersarang dokumentasi. QRIS Piti ditampilkan sebagai tautan ke `checkout_url` (`presentationType: redirect`). Temuan ini ditangkap oleh fixture sandbox (`tests/fixtures/piti/`) dan tidak terlihat dari dokumentasi.
 
 ### D4 — Webhook: verifikasi dari raw body, normalisasi ke kontrak domain
 
@@ -55,6 +56,8 @@ Piti ditempatkan di `gateways/piti/`, mengikuti struktur `gateways/doku/`, dan b
 - `payment.paid` menjadi `settled` dengan nominal **`total`**, yaitu yang dibayar customer.
 - `payment.paid` dengan `paid_late: true` menjadi `settled` dengan `paidLate: true`. Field opsional ini ditambahkan ke `PaymentNotification`, dan bersifat backward-compatible. Pipeline `paid_after_expiry` yang sudah ada menangani sisanya.
 - `payment.paid` dengan `review_reason` **tidak** dinormalisasi menjadi lunas. Adapter melempar error agar pemanggil menandai review manual (`duplicate_payment`, `amount_mismatch`).
+  - Akibatnya, route webhook mengembalikan error untuk event ini, dan Piti mengulang pengiriman sampai beberapa kali. Ini disengaja: pengulangan tidak melunasi order, dan tinjauan dilakukan manual oleh pemilik. Alur tinjauan di service belum dibuat (lihat todo Task 3).
+- `webhook.test` dan tipe event lain yang tidak dikenal dinormalisasi menjadi `null` dan dibalas 200 `ignored`, sehingga Piti tidak mengulang pengiriman.
 - `payment.expired` menjadi `expired`.
 - `refund.succeeded` dan `refund.failed` tidak didukung pada fase ini dan ditolak sebagai event tidak didukung.
 - Dedupe menggunakan `id` event, sesuai at-least-once delivery Piti.
@@ -64,8 +67,8 @@ Piti ditempatkan di `gateways/piti/`, mengikuti struktur `gateways/doku/`, dan b
 - `supportsIdempotency: true`
 - `supportsWebhook: true`
 - `supportsRefund: false`. Refund tetap manual sesuai ADR 0007.
-- `supportsInquiry: false`. Inquiry tidak diekspos sampai endpoint check terverifikasi untuk QRIS dan VA. Rekonsiliasi memakai webhook dan `GET /v1/payments/{id}` (lihat §5 nomor 7).
-- `cancelCharge` tidak diimplementasikan. Regenerate VA hanya dapat membuat attempt baru setelah attempt lama kedaluwarsa (ADR 0008 D5). Regenerate QRIS memakai renew QR pada payment yang sama (§5 nomor 6).
+- `supportsInquiry: true`. `inquireCharge` memakai `GET /v1/payments/{id}`. Status `paid` dengan `review_reason` ditahan sebagai `pending`. Endpoint `POST /v1/payments/{id}/check` belum dipakai karena belum terverifikasi di sandbox (lihat §5 nomor 7). Struktur respons GET diasumsikan sama dengan respons create dan divalidasi ketat (gagal tertutup).
+- `cancelCharge` tidak diimplementasikan. Regenerate VA hanya dapat membuat attempt baru setelah attempt lama kedaluwarsa (ADR 0008 D5). Regenerate QRIS memakai renew QR pada payment yang sama bila payment masih pending dan belum kedaluwarsa, dan gateway mendukung `renewCharge` (§5 nomor 6).
 
 ### D6 — Tidak ada aktivasi default
 
@@ -101,19 +104,21 @@ Pemilik keputusan (Herka) menjawab keputusan terbuka sebelumnya. Nomor mengikuti
 | 4 | `fee_payer` VA | `merchant` | Total VA sama dengan `amount`. |
 | 5 | Expiry | Memakai expiry yang berjalan saat ini. Tidak diselaraskan dengan hold order. | `ChargeInput.expiresAt` tidak diubah. |
 | 6 | Regenerate | QRIS: renew QR (`POST /v1/payments/{id}/qris`) pada payment yang sama. VA: attempt baru setelah attempt lama kedaluwarsa. | Tidak ada attempt baru untuk QRIS; histori tetap tersimpan. |
-| 7 | Rekonsiliasi (`check`) | Dipilih tradeoff yang paling efektif: rekonsiliasi lewat webhook dan `GET /v1/payments/{id}`. Endpoint `check` ditambahkan setelah terverifikasi di sandbox. | `supportsInquiry` tetap `false`. |
+| 7 | Rekonsiliasi (`check`) | Dipilih tradeoff yang paling efektif: rekonsiliasi lewat webhook dan `GET /v1/payments/{id}`. Endpoint `check` ditambahkan setelah terverifikasi di sandbox. | `supportsInquiry: true` lewat `GET`. `check` belum dipakai. |
 | 8 | Header signature | Diterima sebagai `LayerbeatPay-Signature`. Verifikasi nyata tetap dilakukan di sandbox. | Tidak ada perubahan. |
 | 9 | Registrasi URL webhook | Dilakukan manual oleh pemilik lewat dashboard. | Tidak ada otomatisasi registrasi. |
 | 10 | Metode bayar | VA: bank sama dengan DOKU, kecuali BCA (`bri`, `mandiri`, `bsi`). QRIS: aktif. | Nilai `PITI_VA_BANKS` default: `bri,mandiri,bsi`. |
 
 Catatan: keputusan 7 adalah pilihan agen atas delegasi pemilik ("ambil tradeoff yang paling efektif"). Pemilik dapat mengubahnya.
 
-### 5.1 Konsekuensi untuk implementasi (Fase 3, belum dikerjakan)
+### 5.1 Konsekuensi untuk implementasi
 
 - **Pemilihan provider:** tidak memakai router per channel. DOKU dan Piti tetap terpisah, dan provider aktif dipilih lewat `PAYMENT_GATEWAY` (`doku`, `piti`, atau `mock`). Mengganti `PAYMENT_GATEWAY` berarti mengganti provider seutuhnya. Ini keputusan pemilik pada 2026-12-18.
 - **Policy QRIS:** `policy/` menolak metode QRIS untuk `total` di atas Rp10.000.000 sebelum memanggil provider. Adapter Piti juga menolaknya (sudah diimplementasikan).
-- **Renew QR:** operasi opsional `renewCharge` ada di kontrak dan diimplementasikan di adapter Piti. Belum dihubungkan ke alur regenerate di service.
-- **Rekonsiliasi:** worker mengambil `GET /v1/payments/{id}` untuk payment Piti yang masih `pending`.
+- **Renew QR:** `retryOrderPayment` memanggil `renewPendingQrisPayment` bila tagihan QRIS aktif masih pending dan belum kedaluwarsa, serta gateway mendukung `renewCharge`. Tagihan lama tidak ditutup, dan tagihan baru tidak dibuat. Provider dipanggil di luar transaksi DB (ADR 0009). Aturan kelayakan ada di `payments/policy/renew.ts`.
+- **Rekonsiliasi:** worker yang sudah ada (`reconcilePendingDokuVaPayments` dan `reconcilePendingDokuQrisPayments`) kini berjalan untuk gateway mana pun yang `supportsInquiry`, termasuk Piti. Nama fungsinya masih memakai awalan `Doku` karena alasan kompatibilitas. Audit dan event id memakai nama provider aktif.
+- **Presentasi:** QRIS Piti ditampilkan sebagai tautan checkout. VA Piti ditampilkan dengan nama bank dan nomor VA.
+- **Pilihan bank di storefront:** storefront membaca `GET /payment-options`, yang berisi bank VA gateway aktif. BCA tidak ditampilkan saat `PAYMENT_GATEWAY=piti`.
 
 ## 6. Verifikasi
 
@@ -124,14 +129,18 @@ Sudah tersedia (unit, tanpa jaringan):
 - `tests/unit/piti-payment.test.ts`: builder request dengan batas nominal dan expiry, serta normalisasi respons dengan konsistensi total dan bank.
 - `tests/unit/piti-notification.test.ts`: `payment.paid`, `paid_late`, `review_reason`, `payment.expired`, dan event tidak didukung.
 - `tests/unit/piti-gateway.test.ts`: header request, `Idempotency-Key`, validasi sebelum jaringan, pemetaan error, dan timeout tanpa retry.
+- `tests/unit/piti-sandbox-fixtures.test.ts`, `piti-presentation.test.ts`: respons create sandbox asli, dan presentasi QRIS serta VA.
+- `tests/unit/piti-inquiry.test.ts`: pemetaan status `GET`, 404 menjadi `not_found`, dan penolakan referensi yang tidak valid.
+- `tests/unit/payment-renew-policy.test.ts`: aturan kelayakan renew QR.
 
 Belum diverifikasi:
 
-- Sandbox end-to-end dengan `lbp_test_` key (create, simulate, webhook yang benar-benar dikirim Piti, expired, dan `paid_late`).
-- Kesesuaian nama header signature dan urutan field webhook dengan pengiriman nyata.
+- Sandbox end-to-end dengan `lbp_test_` key untuk: create, simulate, webhook yang benar-benar dikirim Piti, expired, dan `paid_late`. Sebagian sudah dicatat di todo Task 6.
+- Respons `GET /v1/payments/{id}` dan `POST /v1/payments/{id}/qris` di sandbox. Keduanya belum ada fixture nyata. Kode mengasumsikan bentuk yang sama dengan create.
 - Perilaku `POST /v1/payments/{id}/check` untuk QRIS dan VA.
+- Test integrasi DB untuk renew dan rekonsiliasi (`tests/integration`) belum dijalankan di lingkungan ini (Docker tidak tersedia). Perlu dijalankan di mesin QA.
 
 ## 7. Migrasi dan rollback
 
 - Tidak ada perubahan skema database pada ADR ini.
-- Rollback: `PAYMENT_GATEWAY=mock`. Payment Piti yang sudah dibuat tetap perlu direkonsiliasi lewat `GET /v1/payments/{id}`. Pembayaran tidak dianggap lunas hanya karena gateway diganti.
+- Rollback: `PAYMENT_GATEWAY=mock`. Payment Piti yang sudah dibuat tetap perlu direkonsiliasi lewat `GET /v1/payments/{id}`. Pembayaran tidak dianggap lunas hanya karena gateway diganti. Rekonsiliasi ini hanya berjalan bila gateway aktif mendukung inquiry, jadi rollback ke `mock` berarti tagihan Piti yang tertinggal harus diperiksa manual atau direkonsiliasi sebelum rollback.
