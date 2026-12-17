@@ -15,6 +15,7 @@ import { MockPaymentGateway } from './gateways/mock';
 import { XenditPaymentGateway } from './gateways/xendit';
 import { MidtransPaymentGateway } from './gateways/midtrans';
 import { DokuPaymentGateway } from './gateways/doku';
+import { PitiPaymentGateway, parsePitiConfig } from './gateways/piti';
 import { assertPaymentMethodAllowed } from './policy';
 import { assertMethodAmountAllowed, fallbackMethodForAmount } from './policy/amount';
 import { toPaymentPresentationDto } from './presentation';
@@ -60,6 +61,7 @@ export function getPaymentGateway(): PaymentGateway {
     xendit: () => new XenditPaymentGateway(),
     midtrans: () => new MidtransPaymentGateway(),
     doku: () => new DokuPaymentGateway(),
+    piti: () => new PitiPaymentGateway({ config: parsePitiConfig(getEnv()) }),
   };
 
   gateway = providers[configured]();
@@ -797,10 +799,10 @@ export async function createPaymentForOrder(
       });
     }
 
-    if (paymentGateway.name === 'doku' && method === 'va') {
-      const allowedBanks = getEnv()
-        .DOKU_VA_BANKS.split(',')
-        .map((bank) => bank.trim().toLowerCase());
+    if ((paymentGateway.name === 'doku' || paymentGateway.name === 'piti') && method === 'va') {
+      const env = getEnv();
+      const configuredBanks = paymentGateway.name === 'doku' ? env.DOKU_VA_BANKS : env.PITI_VA_BANKS;
+      const allowedBanks = configuredBanks.split(',').map((bank) => bank.trim().toLowerCase());
       if (!options.vaBank)
         throw new AppError('VALIDATION_ERROR', 'Pilih bank untuk pembayaran Virtual Account.');
       if (!allowedBanks.includes(options.vaBank))

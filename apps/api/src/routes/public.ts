@@ -263,7 +263,12 @@ export function publicRoutes(): Hono<AppEnv> {
   routes.post('/webhooks/payment', async (c) => {
     const rawBody = await c.req.text();
     const gateway = getPaymentGateway();
-    const signature = c.req.header('x-signature') ?? c.req.header('x-payment-signature') ?? null;
+    // Piti mengirim LayerbeatPay-Signature (t=…,v1=…); header lain tetap didukung.
+    const signature =
+      c.req.header('x-signature') ??
+      c.req.header('x-payment-signature') ??
+      c.req.header('LayerbeatPay-Signature') ??
+      null;
     const result = await handlePaymentWebhook(c.get('db'), {
       rawBody,
       signature,
