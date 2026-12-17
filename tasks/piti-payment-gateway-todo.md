@@ -1,0 +1,85 @@
+# Todo: Piti Payment Gateway (QRIS dan Virtual Account)
+
+Plan: [`tasks/piti-payment-gateway-plan.md`](piti-payment-gateway-plan.md)  
+ADR: [`docs/adr/0010-piti-payment-gateway.md`](../docs/adr/0010-piti-payment-gateway.md) (Diusulkan)  
+Branch: `feat/piti-payment-gateway`
+
+## Task 0 — Keputusan (blocker sebelum aktivasi)
+
+- [ ] Tentukan arah: Piti menggantikan DOKU (ADR 0007), atau berdampingan.
+- [ ] Putuskan nasib BCA untuk VA (Piti tidak mendukung): terima pengurangan ruang lingkup, atau tetap DOKU untuk BCA.
+- [ ] Putuskan perlakuan QRIS di atas batas Rp10.000.000 terhadap order maksimum 200 porsi.
+- [ ] Putuskan `fee_payer` VA (`merchant` atau `customer`) di dashboard Piti.
+- [ ] Setujui atau revisi ADR 0010, lalu tandai ADR 0007 digantikan bila perlu (oleh keputusan yang berwenang, bukan oleh agen).
+
+## Task 1 — Konfigurasi dan kontrak domain
+
+- [x] Parsing konfigurasi Piti dari nilai env yang diberikan pemanggil (`gateways/piti/config.ts`).
+- [x] Validasi prefix API key (`lbp_`) dan webhook secret (`whsec_`), wajib `https`, dan allowlist bank VA.
+- [x] Tolak BCA untuk VA dengan pesan yang menjelaskan alasannya.
+- [ ] Tambahkan `piti` ke env enum `PAYMENT_GATEWAY` dan factory `getPaymentGateway()`. (Fase 3)
+- [ ] Tambahkan variabel `PITI_*` ke `.env.example`. (Fase 3)
+
+## Task 2 — Charge creation
+
+- [x] Builder request QRIS dan VA: `amount`, `reference`, `method`, `va_bank`, `customer.name`, `expires_in`.
+- [x] Validasi nominal (QRIS Rp1.000–Rp10.000.000; VA Rp10.000–Rp100.000.000) sebelum request keluar.
+- [x] Validasi `expires_in` (minimum 60 detik, maksimum per metode) dan bank yang aktif.
+- [x] `Idempotency-Key` wajib dan sama dengan `idempotencyKey` attempt.
+- [x] Normalisasi respons: status awal `pending`, konsistensi `total`/`net` dengan `fee_payer`, dan bank VA sesuai permintaan.
+- [x] Pemetaan error: `502 payment_unavailable` (belum ada dana ditagihkan) dan kode error snake_case saja yang ditampilkan.
+- [x] Timeout dan kegagalan jaringan diperlakukan sebagai outcome tidak diketahui, tanpa retry di dalam adapter.
+- [ ] Integrasikan `presentation` mapper untuk QRIS (`qris.content` sebagai payload) dan VA (nomor dan bank). (Fase 3)
+- [ ] Pastikan `resumePendingCharges()` memakai key yang sama untuk Piti. (Fase 3)
+
+## Task 3 — Webhook
+
+- [x] Verifikasi `LayerbeatPay-Signature` (`t=…,v1=…`) dari raw body dengan HMAC-SHA256.
+- [x] Toleransi timestamp 300 detik di kedua arah.
+- [x] Terima beberapa `v1` untuk rotasi secret.
+- [x] Normalisasi `payment.paid` ke `settled` dengan nominal `total`.
+- [x] Tandai `paid_late` pada `PaymentNotification` (field opsional baru).
+- [x] Tolak `payment.paid` yang membawa `review_reason` agar tidak dianggap lunas.
+- [x] Normalisasi `payment.expired` ke `expired`.
+- [x] Tolak event yang tidak didukung (`refund.*`, dll.) dan payload yang tidak lengkap.
+- [ ] Route webhook provider-specific, misalnya `POST /api/v1/webhooks/payment/piti`, dengan raw body yang dipertahankan. (Fase 3)
+- [ ] Tentukan respons HTTP untuk event tidak didukung (2xx agar Piti tidak retry, atau 4xx). (Fase 3)
+- [ ] Hubungkan `review_reason` ke alur review manual di service. (Fase 3)
+
+## Task 4 — Pemulihan dan rekonsiliasi
+
+- [ ] Verifikasi apakah `POST /v1/payments/{id}/check` berlaku untuk QRIS dan VA di sandbox.
+- [ ] Jika berlaku, implementasikan `inquireCharge` dan set `supportsInquiry: true`. Jika tidak, rekonsiliasi VA hanya lewat webhook dan `GET /v1/payments/{id}`.
+- [ ] Worker rekonsiliasi terjadwal untuk payment `pending` yang sudah melewati batas. (Fase 4)
+- [ ] Refund tetap manual (`supportsRefund: false`). Refund otomatis menjadi pekerjaan terpisah.
+
+## Task 5 — Unit test (tanpa jaringan, tanpa database)
+
+- [x] `tests/unit/piti-config.test.ts`: 11 test (prefix key dan secret, allowlist, BCA ditolak, https, normalisasi).
+- [x] `tests/unit/piti-signature.test.ts`: 11 test (vektor HMAC tetap, body diubah, reorder JSON, secret salah, toleransi ±300 detik, rotasi `v1`, header rusak).
+- [x] `tests/unit/piti-payment.test.ts`: 23 test (builder QRIS/VA, batas nominal dan expiry, normalisasi respons, konsistensi fee).
+- [x] `tests/unit/piti-notification.test.ts`: 10 test (paid, paid_late, review_reason, expired, event tidak didukung, payload rusak).
+- [x] `tests/unit/piti-gateway.test.ts`: 15 test (header request, `Idempotency-Key`, validasi sebelum jaringan, error 502/400/500, timeout tanpa retry, webhook end-to-end dengan fetch fixture).
+- [x] Seluruh suite unit `packages/core` lulus: 16 file, 134 test.
+- [x] `pnpm typecheck` dan `pnpm lint` lulus untuk `packages/core`.
+
+## Task 6 — Sandbox end-to-end (opt-in, terpisah dari test default)
+
+Catatan batasan sandbox (lihat ADR 0010 §6 dan plan §9): simulasi selalu membayar tepat `total` sekali; `amount_mismatch` dan `duplicate_payment` tidak bisa disimulasikan dan diuji lewat fixture; QR dan nomor VA sandbox bukan nyata.
+
+- [ ] Siapkan `lbp_test_` key dan `whsec_` secret dari dashboard test mode. Simpan di secret manager, bukan di Git.
+- [ ] Daftarkan URL webhook test yang dapat dijangkau dari internet (tunnel untuk pengembangan lokal).
+- [ ] Buat QRIS, simulasikan, dan verifikasi `payment.paid` yang diterima dan diverifikasi.
+- [ ] Buat VA per bank yang aktif (BRI, Mandiri, BSI), simulasikan, dan verifikasi webhook.
+- [ ] Uji expired: `expires_in` minimal 60 detik, tunggu, lalu simulasikan untuk mendapatkan `paid_late: true`.
+- [ ] Simpan fixture header dan body asli dari sandbox ke `tests/` (tanpa credential) dan jadikan test regresi.
+- [ ] Verifikasi nama header `LayerbeatPay-Signature` dan field webhook `data.review_reason` yang sebenarnya.
+- [ ] Verifikasi perilaku `502 payment_unavailable` dan `409 method_disabled` bila memungkinkan.
+
+## Task 7 — Aktivasi dan rollback
+
+- [ ] Merchant live aktif untuk metode yang dipilih (QRIS dan bank VA di **Metode bayar**).
+- [ ] URL webhook live menggunakan `https`.
+- [ ] Rollback diuji: `PAYMENT_GATEWAY=mock` tanpa menghapus payment historis.
+- [ ] Rekonsiliasi payment Piti yang sudah dibuat sebelum rollback.
+- [ ] `PAYMENT_GATEWAY` diubah ke `piti` hanya setelah seluruh Task 0–6 selesai dan disetujui.

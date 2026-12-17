@@ -40,6 +40,8 @@ export interface PaymentNotification {
   amount: number;
   method?: PaymentMethod;
   paidAt?: string;
+  /** True when the provider recorded a payment after its expiry (provider-neutral late payment flag). */
+  paidLate?: boolean;
 }
 
 export interface PaymentInquiryInput {

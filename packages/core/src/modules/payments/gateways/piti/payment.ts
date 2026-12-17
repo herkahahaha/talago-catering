@@ -1,0 +1,178 @@
+import { z } from 'zod';
+import { AppError } from '../../../../lib/ids';
+import type { ChargeInput, ChargeResult } from '../types';
+import type { PitiConfig, PitiVaBank } from './config';
+
+export const PITI_CREATE_PAYMENT_PATH = '/v1/payments';
+
+type PitiMethod = 'qris' | 'va';
+
+const METHOD_LIMITS = {
+  qris: { minAmount: 1_000, maxAmount: 10_000_000, maxExpiresIn: 3_600 },
+  va: { minAmount: 10_000, maxAmount: 100_000_000, maxExpiresIn: 7_200 },
+} as const;
+const MIN_EXPIRES_IN_SECONDS = 60;
+
+export interface PitiCreatePaymentRequest {
+  amount: number;
+  reference: string;
+  method: PitiMethod;
+  expires_in: number;
+  va_bank?: PitiVaBank;
+  customer?: { name: string };
+}
+
+export function formatRupiah(amount: number): string {
+  return `Rp${String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+}
+
+function paymentError(message: string): AppError {
+  return new AppError('PAYMENT_ERROR', message);
+}
+
+/**
+ * Membangun body `POST /v1/payments`. Semua validasi dilakukan sebelum request
+ * keluar, sehingga input yang salah tidak pernah menyentuh jaringan.
+ */
+export function buildPitiCreatePaymentRequest(
+  input: ChargeInput,
+  config: Pick<PitiConfig, 'vaBanks'>,
+  now: Date,
+): PitiCreatePaymentRequest {
+  if (input.method !== 'qris' && input.method !== 'va') {
+    throw paymentError('Metode pembayaran Piti belum didukung.');
+  }
+  const limits = METHOD_LIMITS[input.method];
+  if (
+    !Number.isSafeInteger(input.amount) ||
+    input.amount < limits.minAmount ||
+    input.amount > limits.maxAmount
+  ) {
+    throw paymentError(
+      `Nominal ${input.method.toUpperCase()} Piti harus antara ${formatRupiah(limits.minAmount)} dan ${formatRupiah(limits.maxAmount)}.`,
+    );
+  }
+
+  const reference = input.idempotencyKey?.trim();
+  if (!reference) throw paymentError('Idempotency key wajib untuk membuat tagihan Piti.');
+
+  const remainingSeconds = Math.floor((input.expiresAt.getTime() - now.getTime()) / 1000);
+  if (remainingSeconds < MIN_EXPIRES_IN_SECONDS) {
+    throw paymentError('Batas waktu tagihan terlalu dekat untuk dibuat di Piti.');
+  }
+  const expiresIn = Math.min(remainingSeconds, limits.maxExpiresIn);
+
+  if (input.method === 'qris') {
+    return { amount: input.amount, reference, method: 'qris', expires_in: expiresIn };
+  }
+
+  const bank = input.channel;
+  if (!bank) throw paymentError('Bank VA wajib dipilih untuk Virtual Account Piti.');
+  if (!config.vaBanks.includes(bank as PitiVaBank)) {
+    throw paymentError(`Bank ${bank} tidak aktif untuk Piti.`);
+  }
+  const customerName = input.customerName.trim();
+  return {
+    amount: input.amount,
+    reference,
+    method: 'va',
+    va_bank: bank as PitiVaBank,
+    expires_in: expiresIn,
+    ...(customerName ? { customer: { name: customerName } } : {}),
+  };
+}
+
+const isoDateString = z.string().refine((value) => Number.isFinite(Date.parse(value)), 'tanggal tidak valid');
+
+export const pitiPaymentSchema = z.object({
+  id: z.string().min(1),
+  object: z.literal('payment').optional(),
+  method: z.enum(['qris', 'va']),
+  status: z.string().min(1),
+  amount: z.number().int(),
+  fee: z.number().int().nonnegative(),
+  total: z.number().int().positive(),
+  net: z.number().int(),
+  fee_payer: z.enum(['merchant', 'customer']),
+  checkout_url: z.string().nullable().optional(),
+  expires_at: isoDateString,
+  paid_at: z.string().nullable().optional(),
+  paid_late: z.boolean().optional(),
+  review_reason: z.string().nullable().optional(),
+  qris: z
+    .object({ content: z.string().min(1), expires_at: isoDateString })
+    .nullable()
+    .optional(),
+  va: z
+    .object({ bank: z.string().min(1), bank_name: z.string().min(1), number: z.string().min(1) })
+    .nullable()
+    .optional(),
+});
+export type PitiPayment = z.infer<typeof pitiPaymentSchema>;
+
+export function parsePitiPayment(json: unknown): PitiPayment {
+  const parsed = pitiPaymentSchema.safeParse(json);
+  if (!parsed.success) throw paymentError('Respons tagihan Piti tidak valid.');
+  return parsed.data;
+}
+
+/**
+ * Menormalisasi respons create menjadi `ChargeResult`. Respons yang tidak
+ * konsisten (status awal bukan pending, total tidak sesuai fee_payer, atau
+ * bank VA berbeda) ditolak agar tidak dianggap tagihan yang sah.
+ */
+export function normalizePitiCreatePaymentResponse(
+  json: unknown,
+  input: ChargeInput,
+  reference: string,
+): ChargeResult {
+  const payment = parsePitiPayment(json);
+
+  if (payment.method !== input.method) throw paymentError('Metode tagihan Piti tidak sesuai permintaan.');
+  if (payment.amount !== input.amount) throw paymentError('Nominal tagihan Piti tidak sesuai permintaan.');
+  if (payment.status !== 'pending') throw paymentError('Status awal tagihan Piti tidak valid.');
+
+  const expectedTotal = payment.fee_payer === 'customer' ? payment.amount + payment.fee : payment.amount;
+  const expectedNet = payment.fee_payer === 'customer' ? payment.amount : payment.amount - payment.fee;
+  if (payment.total !== expectedTotal || payment.net !== expectedNet) {
+    throw paymentError('Rincian total dan net tagihan Piti tidak konsisten.');
+  }
+
+  const sharedPayload = {
+    provider: 'piti',
+    method: payment.method,
+    amount: payment.amount,
+    fee: payment.fee,
+    total: payment.total,
+    net: payment.net,
+    feePayer: payment.fee_payer,
+    checkoutUrl: payment.checkout_url ?? null,
+  };
+
+  if (input.method === 'qris') {
+    if (!payment.qris) throw paymentError('Respons QRIS Piti tidak memuat QR.');
+    return {
+      gatewayRef: payment.id,
+      reference,
+      instructions: `Pindai QRIS untuk membayar ${formatRupiah(payment.total)} sebelum batas waktu tagihan.`,
+      expiresAt: new Date(payment.expires_at),
+      payload: { ...sharedPayload, qrisExpiresAt: payment.qris.expires_at },
+    };
+  }
+
+  if (!payment.va || payment.va.bank !== input.channel) {
+    throw paymentError('Respons Virtual Account Piti tidak sesuai bank yang dipilih.');
+  }
+  return {
+    gatewayRef: payment.id,
+    reference,
+    instructions: `Transfer tepat ${formatRupiah(payment.total)} ke Virtual Account ${payment.va.bank_name} nomor ${payment.va.number}.`,
+    expiresAt: new Date(payment.expires_at),
+    payload: {
+      ...sharedPayload,
+      vaBank: payment.va.bank,
+      vaBankName: payment.va.bank_name,
+      vaNumber: payment.va.number,
+    },
+  };
+}
