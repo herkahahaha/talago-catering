@@ -162,7 +162,7 @@ export async function inquirePaymentCharge(
   const payment = await getPaymentById(exec, paymentId);
   if (!payment) throw new AppError('NOT_FOUND', 'Payment tidak ditemukan.');
   if (payment.method !== 'qris' && payment.method !== 'va') {
-    throw new AppError('INVALID_STATE', 'Inquiry otomatis hanya tersedia untuk QRIS dan VA DOKU.');
+    throw new AppError('INVALID_STATE', 'Inquiry otomatis hanya tersedia untuk metode QRIS dan VA.');
   }
   if (payment.status !== 'pending' || payment.chargeState === 'failed') {
     throw new AppError('INVALID_STATE', 'Hanya payment pending yang dapat direkonsiliasi.');
@@ -206,7 +206,7 @@ export async function inquirePaymentCharge(
 
   const gatewayRef = payment.chargeState === 'created' ? payment.gatewayRef : partnerReferenceNo;
   const paymentGateway = getPaymentGateway();
-  if (paymentGateway.name !== 'doku' || !paymentGateway.inquireCharge) {
+  if (!paymentGateway.inquireCharge || !paymentGateway.capabilities.supportsInquiry) {
     throw new AppError('INVALID_STATE', 'Gateway aktif tidak menyediakan inquiry.');
   }
 

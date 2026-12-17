@@ -4,6 +4,8 @@ import type {
   ChargeResult,
   PaymentGateway,
   PaymentGatewayCapabilities,
+  PaymentInquiryInput,
+  PaymentInquiryResult,
   PaymentNotification,
   RenewChargeInput,
   WebhookRequestContext,
@@ -12,8 +14,10 @@ import type { PitiConfig } from './config';
 import { normalizePitiPaymentEvent } from './notification';
 import {
   buildPitiCreatePaymentRequest,
+  buildPitiPaymentPath,
   buildPitiRenewQrPath,
   normalizePitiCreatePaymentResponse,
+  normalizePitiInquiryResponse,
   normalizePitiRenewResponse,
   PITI_CREATE_PAYMENT_PATH,
 } from './payment';
@@ -37,9 +41,9 @@ export interface PitiPaymentGatewayOptions {
  * tidak dilakukan di sini; pemulihan dilakukan oleh outbox (ADR 0009) dengan
  * `Idempotency-Key` yang sama, karena Piti mendukung idempotensi.
  *
- * `renewCharge` memperbarui QR QRIS pada payment yang sama. Belum diimplementasikan:
- * `inquireCharge` (endpoint check belum diverifikasi di sandbox) dan
- * `cancelCharge` (tidak ada endpoint cancel).
+ * `renewCharge` memperbarui QR QRIS pada payment yang sama. `inquireCharge` memakai
+ * `GET /v1/payments/{id}`. `cancelCharge` belum tersedia karena Piti belum
+ * memiliki endpoint pembatalan yang diverifikasi.
  */
 export class PitiPaymentGateway implements PaymentGateway {
   readonly name = 'piti';
@@ -57,7 +61,7 @@ export class PitiPaymentGateway implements PaymentGateway {
     this.capabilities = {
       methods: this.config.vaBanks.length > 0 ? ['qris', 'va'] : ['qris'],
       supportsRefund: false,
-      supportsInquiry: false,
+      supportsInquiry: true,
       supportsWebhook: true,
       supportsIdempotency: true,
     };
@@ -74,6 +78,26 @@ export class PitiPaymentGateway implements PaymentGateway {
       idempotencyKey: input.idempotencyKey.trim(),
     });
     return normalizePitiCreatePaymentResponse(json, input, body.reference);
+  }
+
+  /**
+   * Menanyakan status tagihan dengan `GET /v1/payments/{id}`. Dipakai worker
+   * rekonsiliasi untuk tagihan yang notifikasinya tidak sampai. Struktur respons
+   * diasumsikan sama dengan respons create; divalidasi ketat, dan gagal tertutup
+   * jika tidak cocok.
+   */
+  async inquireCharge(input: PaymentInquiryInput): Promise<PaymentInquiryResult> {
+    if (input.method !== 'qris' && input.method !== 'va') {
+      throw new AppError('PAYMENT_ERROR', 'Metode inquiry Piti belum didukung.');
+    }
+    const { status, json } = await this.send('GET', buildPitiPaymentPath(input.gatewayRef));
+    if (status === 404) return { status: 'not_found' };
+    if (status < 200 || status >= 300) throw mapPitiHttpError(status, json);
+    return normalizePitiInquiryResponse(json, {
+      gatewayRef: input.gatewayRef,
+      method: input.method,
+      expectedAmount: input.expectedAmount,
+    });
   }
 
   async renewCharge(input: RenewChargeInput): Promise<ChargeResult> {
@@ -103,6 +127,16 @@ export class PitiPaymentGateway implements PaymentGateway {
     path: string,
     options: { body?: unknown; idempotencyKey?: string } = {},
   ): Promise<unknown> {
+    const { status, json } = await this.send('POST', path, options);
+    if (status < 200 || status >= 300) throw mapPitiHttpError(status, json);
+    return json;
+  }
+
+  private async send(
+    method: 'GET' | 'POST',
+    path: string,
+    options: { body?: unknown; idempotencyKey?: string } = {},
+  ): Promise<{ status: number; json: unknown }> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.config.apiKey}`,
       Accept: 'application/json',
@@ -113,13 +147,14 @@ export class PitiPaymentGateway implements PaymentGateway {
     let response: Response;
     try {
       response = await this.fetchImplementation(`${this.config.apiBaseUrl}${path}`, {
-        method: 'POST',
+        method,
         headers,
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch {
       // Outcome belum diketahui. Pemulihan lewat outbox dengan key yang sama.
+      // Untuk GET, pemanggil worker akan mencoba lagi pada siklus berikutnya.
       throw new AppError(
         'PAYMENT_ERROR',
         'Permintaan tagihan ke Piti gagal atau melewati batas waktu. Status akan direkonsiliasi.',
@@ -127,8 +162,7 @@ export class PitiPaymentGateway implements PaymentGateway {
     }
 
     const json: unknown = await response.json().catch(() => null);
-    if (!response.ok) throw mapPitiHttpError(response.status, json);
-    return json;
+    return { status: response.status, json };
   }
 }
 

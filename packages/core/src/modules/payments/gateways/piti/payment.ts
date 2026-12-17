@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AppError } from '../../../../lib/ids';
-import type { ChargeInput, ChargeResult, RenewChargeInput } from '../types';
+import type { ChargeInput, ChargeResult, PaymentInquiryResult, RenewChargeInput } from '../types';
 import type { PitiConfig, PitiVaBank } from './config';
 
 export const PITI_CREATE_PAYMENT_PATH = '/v1/payments';
@@ -229,10 +229,57 @@ export function normalizePitiCreatePaymentResponse(
   };
 }
 
+const PITI_PAYMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+function assertPitiPaymentId(gatewayRef: string): string {
+  if (!PITI_PAYMENT_ID_PATTERN.test(gatewayRef)) throw paymentError('Referensi tagihan Piti tidak valid.');
+  return gatewayRef;
+}
+
+/** `GET /v1/payments/{id}`. Referensi divalidasi agar tidak dapat mengubah path. */
+export function buildPitiPaymentPath(gatewayRef: string): string {
+  return `/v1/payments/${assertPitiPaymentId(gatewayRef)}`;
+}
+
 /** `POST /v1/payments/{id}/qris`. Referensi divalidasi agar tidak dapat mengubah path. */
 export function buildPitiRenewQrPath(gatewayRef: string): string {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(gatewayRef)) throw paymentError('Referensi tagihan Piti tidak valid.');
-  return `/v1/payments/${gatewayRef}/qris`;
+  return `/v1/payments/${assertPitiPaymentId(gatewayRef)}/qris`;
+}
+
+/**
+ * Menormalisasi respons inquiry ke status yang dipahami pipeline webhook.
+ * `paid` dengan `review_reason` tidak dianggap lunas: ditahan sebagai pending
+ * untuk ditinjau manual. `expired` dan `failed` diperlakukan sebagai gagal.
+ */
+export function normalizePitiInquiryResponse(
+  json: unknown,
+  input: { gatewayRef: string; method: PitiMethod; expectedAmount: number },
+): PaymentInquiryResult {
+  const payment = parsePitiPayment(json);
+
+  if (payment.id !== input.gatewayRef) throw paymentError('Respons inquiry Piti tidak sesuai tagihan.');
+  if (payment.method !== input.method) throw paymentError('Metode inquiry Piti tidak sesuai tagihan.');
+  if (payment.amount !== input.expectedAmount)
+    throw paymentError('Nominal inquiry Piti tidak sesuai tagihan.');
+
+  switch (payment.status) {
+    case 'paid':
+      if (payment.review_reason) return { status: 'pending' };
+      return {
+        status: 'settled',
+        amount: payment.amount,
+        ...(payment.paid_at ? { paidAt: payment.paid_at } : {}),
+      };
+    case 'pending':
+      return { status: 'pending' };
+    case 'expired':
+    case 'failed':
+      return { status: 'failed' };
+    case 'refunded':
+      return { status: 'refunded' };
+    default:
+      throw paymentError('Status inquiry Piti tidak dikenal.');
+  }
 }
 
 /**

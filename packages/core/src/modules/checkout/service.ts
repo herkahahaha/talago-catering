@@ -565,6 +565,7 @@ export async function reconcilePaymentByInquiry(
 ): Promise<PaymentInquiryReconciliationResult> {
   const inquiry = await inquirePaymentCharge(exec, paymentId);
   const { payment, gatewayRef, result } = inquiry;
+  const provider = getPaymentGateway().name;
 
   if (result.status === 'not_found') {
     await recordAudit(exec, {
@@ -572,7 +573,7 @@ export async function reconcilePaymentByInquiry(
       entity: 'payment',
       entityId: payment.id,
       action: 'payment_inquiry_not_found',
-      after: { provider: 'doku', method: payment.method, partnerReferenceNo: inquiry.partnerReferenceNo },
+      after: { provider, method: payment.method, partnerReferenceNo: inquiry.partnerReferenceNo },
     });
     return { status: result.status, outcome: 'unchanged', orderId: payment.orderId };
   }
@@ -585,13 +586,13 @@ export async function reconcilePaymentByInquiry(
       entity: 'payment',
       entityId: payment.id,
       action: 'payment_inquiry_result',
-      after: { provider: 'doku', method: payment.method, status: result.status, gatewayRef },
+      after: { provider, method: payment.method, status: result.status, gatewayRef },
     });
     return { status: result.status, outcome: 'unchanged', orderId: payment.orderId };
   }
 
   const data: WebhookPaymentInput = {
-    eventId: `doku-inquiry-${payment.id}-${result.status}-${result.paidAt ?? 'no-paid-time'}`,
+    eventId: `${provider}-inquiry-${payment.id}-${result.status}-${result.paidAt ?? 'no-paid-time'}`,
     gatewayRef,
     status: result.status === 'settled' ? 'settled' : 'failed',
     amount: result.amount ?? payment.amount,
@@ -667,7 +668,7 @@ export async function reconcilePendingDokuVaPayments(
   options: { limit?: number } = {},
 ): Promise<DokuVaReconciliationSummary> {
   const summary: DokuVaReconciliationSummary = { scanned: 0, settled: 0, unchanged: 0, failed: 0 };
-  if (getPaymentGateway().name !== 'doku') return summary;
+  if (!getPaymentGateway().capabilities.supportsInquiry) return summary;
 
   const paymentIds = await listPendingDokuVaPayments(exec, { limit: options.limit });
   if (paymentIds.length === 0) return summary;
@@ -701,7 +702,7 @@ export async function reconcilePendingDokuQrisPayments(
   options: { limit?: number } = {},
 ): Promise<DokuQrisReconciliationSummary> {
   const summary: DokuQrisReconciliationSummary = { scanned: 0, settled: 0, unchanged: 0, failed: 0 };
-  if (getPaymentGateway().name !== 'doku') return summary;
+  if (!getPaymentGateway().capabilities.supportsInquiry) return summary;
 
   const paymentIds = await listPendingDokuQrisPayments(exec, { limit: options.limit });
   if (paymentIds.length === 0) return summary;

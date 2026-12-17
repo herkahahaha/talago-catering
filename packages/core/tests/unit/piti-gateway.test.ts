@@ -62,7 +62,7 @@ describe('PitiPaymentGateway capabilities', () => {
     expect(gateway.capabilities).toEqual({
       methods: ['qris', 'va'],
       supportsRefund: false,
-      supportsInquiry: false,
+      supportsInquiry: true,
       supportsWebhook: true,
       supportsIdempotency: true,
     });
@@ -72,9 +72,8 @@ describe('PitiPaymentGateway capabilities', () => {
     expect(gatewayWith(vi.fn(), { vaBanks: [] }).capabilities.methods).toEqual(['qris']);
   });
 
-  it('tidak mengekspos inquiry atau cancel sebelum endpoint-nya terverifikasi', () => {
+  it('tidak mengekspos cancel karena endpoint pembatalan belum tersedia', () => {
     const gateway = gatewayWith(vi.fn());
-    expect('inquireCharge' in gateway).toBe(false);
     expect('cancelCharge' in gateway).toBe(false);
   });
 });
