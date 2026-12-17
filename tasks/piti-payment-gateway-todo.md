@@ -94,5 +94,5 @@ Catatan batasan sandbox (lihat ADR 0010 §6 dan plan §9): simulasi selalu memba
 
 - [ ] Gateway router: QRIS dan VA `bri`, `mandiri`, `bsi` lewat Piti; VA `bca` lewat DOKU. Adapter DOKU tidak diubah.
 - [ ] Policy QRIS: tolak QRIS untuk `total` di atas Rp10.000.000 di `policy/` sebelum memanggil provider. Adapter Piti sudah menolak di tingkat builder.
-- [ ] Renew QR: tambahkan operasi renew pada adapter Piti (`POST /v1/payments/{id}/qris`) dan desain pemanggilannya di kontrak `PaymentGateway`.
+- [x] Renew QR: operasi opsional `renewCharge` di kontrak `PaymentGateway`, diimplementasikan di adapter Piti (`POST /v1/payments/{id}/qris`), dengan 13 unit test (`piti-renew.test.ts`). Belum dihubungkan ke service regenerate. (Fase 3)
 - [ ] Rekonsiliasi: worker memanggil `GET /v1/payments/{id}` untuk payment Piti yang masih `pending` setelah batas waktu tertentu.

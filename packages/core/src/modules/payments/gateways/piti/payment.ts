@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AppError } from '../../../../lib/ids';
-import type { ChargeInput, ChargeResult } from '../types';
+import type { ChargeInput, ChargeResult, RenewChargeInput } from '../types';
 import type { PitiConfig, PitiVaBank } from './config';
 
 export const PITI_CREATE_PAYMENT_PATH = '/v1/payments';
@@ -173,6 +173,46 @@ export function normalizePitiCreatePaymentResponse(
       vaBank: payment.va.bank,
       vaBankName: payment.va.bank_name,
       vaNumber: payment.va.number,
+    },
+  };
+}
+
+/** `POST /v1/payments/{id}/qris`. Referensi divalidasi agar tidak dapat mengubah path. */
+export function buildPitiRenewQrPath(gatewayRef: string): string {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(gatewayRef)) throw paymentError('Referensi tagihan Piti tidak valid.');
+  return `/v1/payments/${gatewayRef}/qris`;
+}
+
+/**
+ * Menormalisasi respons renew QR. Payment yang sama harus tetap QRIS, pending,
+ * dan bernominal sama. Renew tidak mengubah total atau fee.
+ */
+export function normalizePitiRenewResponse(json: unknown, input: RenewChargeInput): ChargeResult {
+  const payment = parsePitiPayment(json);
+
+  if (payment.id !== input.gatewayRef) throw paymentError('Respons renew QR tidak sesuai tagihan.');
+  if (payment.method !== 'qris' || !payment.qris) throw paymentError('Respons renew QR bukan QRIS.');
+  if (payment.status !== 'pending') throw paymentError('Status tagihan setelah renew QR tidak valid.');
+  if (payment.amount !== input.amount) throw paymentError('Nominal renew QR tidak sesuai tagihan.');
+
+  const expectedTotal = payment.fee_payer === 'customer' ? payment.amount + payment.fee : payment.amount;
+  if (payment.total !== expectedTotal) throw paymentError('Rincian total renew QR tidak konsisten.');
+
+  return {
+    gatewayRef: payment.id,
+    reference: input.reference,
+    instructions: `Pindai QRIS untuk membayar ${formatRupiah(payment.total)} sebelum batas waktu tagihan.`,
+    expiresAt: new Date(payment.expires_at),
+    payload: {
+      provider: 'piti',
+      method: 'qris',
+      amount: payment.amount,
+      fee: payment.fee,
+      total: payment.total,
+      net: payment.net,
+      feePayer: payment.fee_payer,
+      checkoutUrl: payment.checkout_url ?? null,
+      qrisExpiresAt: payment.qris.expires_at,
     },
   };
 }

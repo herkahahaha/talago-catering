@@ -5,13 +5,16 @@ import type {
   PaymentGateway,
   PaymentGatewayCapabilities,
   PaymentNotification,
+  RenewChargeInput,
   WebhookRequestContext,
 } from '../types';
 import type { PitiConfig } from './config';
 import { normalizePitiPaymentEvent } from './notification';
 import {
   buildPitiCreatePaymentRequest,
+  buildPitiRenewQrPath,
   normalizePitiCreatePaymentResponse,
+  normalizePitiRenewResponse,
   PITI_CREATE_PAYMENT_PATH,
 } from './payment';
 import { verifyPitiWebhookSignature } from './signature';
@@ -34,8 +37,9 @@ export interface PitiPaymentGatewayOptions {
  * tidak dilakukan di sini; pemulihan dilakukan oleh outbox (ADR 0009) dengan
  * `Idempotency-Key` yang sama, karena Piti mendukung idempotensi.
  *
- * Belum diimplementasikan: `inquireCharge` (endpoint check untuk QRIS belum
- * diverifikasi di sandbox) dan `cancelCharge` (tidak ada endpoint cancel).
+ * `renewCharge` memperbarui QR QRIS pada payment yang sama. Belum diimplementasikan:
+ * `inquireCharge` (endpoint check belum diverifikasi di sandbox) dan
+ * `cancelCharge` (tidak ada endpoint cancel).
  */
 export class PitiPaymentGateway implements PaymentGateway {
   readonly name = 'piti';
@@ -65,8 +69,17 @@ export class PitiPaymentGateway implements PaymentGateway {
     }
     // Validasi seluruhnya dilakukan sebelum request keluar ke jaringan.
     const body = buildPitiCreatePaymentRequest(input, this.config, this.now());
-    const json = await this.post(PITI_CREATE_PAYMENT_PATH, body, input.idempotencyKey.trim());
+    const json = await this.post(PITI_CREATE_PAYMENT_PATH, {
+      body,
+      idempotencyKey: input.idempotencyKey.trim(),
+    });
     return normalizePitiCreatePaymentResponse(json, input, body.reference);
+  }
+
+  async renewCharge(input: RenewChargeInput): Promise<ChargeResult> {
+    // Renew tidak memakai Idempotency-Key. Piti menjadikannya aman untuk diulang.
+    const json = await this.post(buildPitiRenewQrPath(input.gatewayRef));
+    return normalizePitiRenewResponse(json, input);
   }
 
   verifyWebhook(rawBody: string, signature: string | null, _context?: WebhookRequestContext): boolean {
@@ -86,18 +99,23 @@ export class PitiPaymentGateway implements PaymentGateway {
     return normalizePitiPaymentEvent(rawBody);
   }
 
-  private async post(path: string, body: unknown, idempotencyKey: string): Promise<unknown> {
+  private async post(
+    path: string,
+    options: { body?: unknown; idempotencyKey?: string } = {},
+  ): Promise<unknown> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.config.apiKey}`,
+      Accept: 'application/json',
+    };
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
+
     let response: Response;
     try {
       response = await this.fetchImplementation(`${this.config.apiBaseUrl}${path}`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.config.apiKey}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'Idempotency-Key': idempotencyKey,
-        },
-        body: JSON.stringify(body),
+        headers,
+        ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch {
