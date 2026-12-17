@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal, onMount } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onMount } from 'solid-js';
+import { QRIS_MAX_AMOUNT } from '@catering/contracts';
 import { apiFetch, ClientError } from '../lib/client';
 import { clearCart, loadCart, newIdempotencyKey, cartSubtotal, type Cart } from '../lib/cart';
 import { formatDate, rp } from '../lib/format';
@@ -47,7 +48,7 @@ export default function CheckoutFlow(props: Props) {
   const [district, setDistrict] = createSignal('Sintang Kota');
   const [windowId, setWindowId] = createSignal('');
   const [method, setMethod] = createSignal<'qris' | 'va'>('qris');
-  const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bca');
+  const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bri');
   const [notes, setNotes] = createSignal('');
   const [consent, setConsent] = createSignal(false);
   const [challenge, setChallenge] = createSignal<Challenge | null>(null);
@@ -78,6 +79,12 @@ export default function CheckoutFlow(props: Props) {
   const subtotal = createMemo(() => (cart() ? cartSubtotal(cart()!.items) : 0));
   const total = createMemo(() => subtotal() + props.deliveryFee);
   const closed = createMemo(() => !day() || day()!.cutoffPassed || !day()!.isOpen);
+
+  // ADR 0010 §5.3: QRIS tidak ditawarkan di atas batas BI. Alihkan ke VA agar
+  // server tidak menolak checkout dengan VALIDATION_ERROR.
+  createEffect(() => {
+    if (total() > QRIS_MAX_AMOUNT && method() === 'qris') setMethod('va');
+  });
 
   async function refreshCaptcha() {
     setCaptchaLoading(true);
@@ -181,8 +188,8 @@ export default function CheckoutFlow(props: Props) {
             recipientName: name().trim(),
             recipientPhone: phone().trim(),
           },
-          paymentMethod: method(),
-          ...(method() === 'va' ? { vaBank: vaBank() } : {}),
+          paymentMethod: total() > QRIS_MAX_AMOUNT ? 'va' : method(),
+          ...((method() === 'va' || total() > QRIS_MAX_AMOUNT) ? { vaBank: vaBank() } : {}),
           captchaToken: `${activeChallenge.challengeId}.${captchaAnswer().trim()}`,
           ...(notes().trim() ? { notes: notes().trim() } : {}),
           consent: true,
@@ -374,20 +381,61 @@ export default function CheckoutFlow(props: Props) {
                   </label>
                 </div>
                 <Show when={method() === 'va'}>
-                  <div class="field" style="margin-top: 0.8rem">
-                    <label for="va-bank">Pilih bank Virtual Account</label>
-                    <select
-                      id="va-bank"
-                      class="select"
-                      value={vaBank()}
-                      onChange={(event) => setVaBank(event.currentTarget.value as 'bca' | 'bri' | 'mandiri' | 'bsi')}
-                    >
-                      <option value="bca">BCA</option>
-                      <option value="bri">BRI</option>
-                      <option value="mandiri">Mandiri</option>
-                      <option value="bsi">BSI</option>
-                    </select>
+                  <div class="flex flex wrap gap-2" style="margin-top: 0.8rem">
+                    <label class="radio-card">
+                      <input
+                        type="radio"
+                        name="va-bank"
+                        checked={vaBank() === 'bca'}
+                        onChange={() => setVaBank('bca')}
+                      />
+                      <span>
+                        <img src="https://cdn.jsdelivr.net/npm/idn-finlogos@2/dist/icons/bca.svg" alt="BCA" style="width: 48px; height: 28px; margin-right: 0.6rem; vertical-align: middle" />
+                        <strong>BCA</strong>
+                      </span>
+                    </label>
+                    <label class="radio-card">
+                      <input
+                        type="radio"
+                        name="va-bank"
+                        checked={vaBank() === 'bri'}
+                        onChange={() => setVaBank('bri')}
+                      />
+                      <span>
+                        <img src="https://cdn.jsdelivr.net/npm/idn-finlogos@2/dist/icons/bri.svg" alt="BRI" style="width: 28px; height: 28px; margin-right: 0.6rem; vertical-align: middle" />
+                        <strong>BRI</strong>
+                      </span>
+                    </label>
+                    <label class="radio-card">
+                      <input
+                        type="radio"
+                        name="va-bank"
+                        checked={vaBank() === 'mandiri'}
+                        onChange={() => setVaBank('mandiri')}
+                      />
+                      <span>
+                        <img src="https://cdn.jsdelivr.net/npm/idn-finlogos@2/dist/icons/mandiri.svg" alt="Mandiri" style="width: 28px; height: 28px; margin-right: 0.6rem; vertical-align: middle" />
+                        <strong>Mandiri</strong>
+                      </span>
+                    </label>
+                    <label class="radio-card">
+                      <input
+                        type="radio"
+                        name="va-bank"
+                        checked={vaBank() === 'bsi'}
+                        onChange={() => setVaBank('bsi')}
+                      />
+                      <span>
+                        <img src="https://cdn.jsdelivr.net/npm/idn-finlogos@2/dist/icons/bsi.svg" alt="BSI" style="width: 28px; height: 28px; margin-right: 0.6rem; vertical-align: middle" />
+                        <strong>BSI</strong>
+                      </span>
+                    </label>
                   </div>
+                </Show>
+                <Show when={total() > QRIS_MAX_AMOUNT}>
+                  <p class="tiny" style="margin-top: 0.6rem">
+                    Tagihan di atas {rp(QRIS_MAX_AMOUNT)} hanya dapat dibayar dengan Virtual Account.
+                  </p>
                 </Show>
                 <p class="tiny" style="margin-top: 0.8rem">
                   Slot ditahan 10 menit sampai pembayaran diterima; setelah itu otomatis dilepas.

@@ -157,6 +157,17 @@ describe('PitiPaymentGateway.createCharge', () => {
     expect((error as AppError).message).toMatch(/Belum ada dana yang ditagihkan/);
   });
 
+  it('memetakan 409 method_disabled menjadi error dengan kode snake_case', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(409, { error: { code: 'method_disabled', message: 'QRIS disabled for this merchant' } }),
+    );
+    const gateway = gatewayWith(fetchMock as unknown as typeof fetch);
+
+    const error = (await gateway.createCharge(charge()).catch((caught: unknown) => caught)) as AppError;
+    expect(error.message).toContain('method_disabled');
+    expect(error.message).toContain('409');
+  });
+
   it('menampilkan kode error snake_case saja dan menyembunyikan nilai lain', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse(400, { error: { code: 'invalid_amount', message: 'lbp_test_abc123 leaked here' } }),
@@ -229,5 +240,15 @@ describe('PitiPaymentGateway webhook', () => {
     const gateway = gatewayWith(vi.fn());
     expect(gateway.verifyWebhook(body, signedHeader(body, 'whsec_other'))).toBe(false);
     expect(gateway.verifyWebhook(body, null)).toBe(false);
+  });
+
+  it('menerima signature webhook.test dan mengabaikan event-nya', () => {
+    const testBody =
+      '{"id":"evt_test_001","type":"webhook.test","mode":"test","data":{"object":"event","message":"Webhook test"}}';
+    const gateway = gatewayWith(vi.fn());
+    const header = signedHeader(testBody);
+
+    expect(gateway.verifyWebhook(testBody, header)).toBe(true);
+    expect(gateway.normalizeWebhook(testBody, header)).toBeNull();
   });
 });

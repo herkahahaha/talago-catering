@@ -41,13 +41,13 @@ describe('normalizePitiPaymentEvent', () => {
     const notification = normalizePitiPaymentEvent(
       event('payment.paid', { amount: 910_000, total: 914_000, fee_payer: 'customer' }),
     );
-    expect(notification.amount).toBe(914_000);
+    expect(notification?.amount).toBe(914_000);
   });
 
   it('menandai pembayaran terlambat tanpa mengubah status menjadi selain settled', () => {
     const notification = normalizePitiPaymentEvent(event('payment.paid', { paid_late: true }));
-    expect(notification.status).toBe('settled');
-    expect(notification.paidLate).toBe(true);
+    expect(notification?.status).toBe('settled');
+    expect(notification?.paidLate).toBe(true);
   });
 
   it('menormalisasi payment.expired menjadi expired', () => {
@@ -73,10 +73,20 @@ describe('normalizePitiPaymentEvent', () => {
     );
   });
 
-  it('menolak tipe event yang tidak didukung adapter', () => {
-    expect(() => normalizePitiPaymentEvent(event('refund.succeeded', {}))).toThrow(
-      /tidak didukung: refund.succeeded/,
-    );
+  it('mengabaikan webhook.test yang dikirim dashboard saat URL disimpan', () => {
+    const body = JSON.stringify({
+      id: 'evt_test_001',
+      object: 'event',
+      type: 'webhook.test',
+      mode: 'test',
+      created_at: '2026-12-17T10:01:00Z',
+      data: { object: 'event', message: 'Webhook test' },
+    });
+    expect(normalizePitiPaymentEvent(body)).toBeNull();
+  });
+
+  it('mengabaikan tipe event baru yang belum dikenal adapter', () => {
+    expect(normalizePitiPaymentEvent(event('refund.succeeded', {}))).toBeNull();
   });
 
   it('menolak status yang tidak dikenal, nominal non-integer, dan timestamp rusak', () => {

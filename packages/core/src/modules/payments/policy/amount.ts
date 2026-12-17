@@ -1,12 +1,13 @@
-import type { PaymentMethod } from '@catering/contracts';
+import { QRIS_MAX_AMOUNT, type PaymentMethod } from '@catering/contracts';
 import { AppError } from '../../../lib/ids';
 
 /**
- * Batas nominal transaksi QRIS sebesar Rp10.000.000 mengikuti kebijakan
- * Bank Indonesia (keputusan pemilik, ADR 0010 §5 nomor 3). Batas ini berlaku
- * untuk semua provider, bukan hanya Piti.
+ * Batas nominal transaksi QRIS mengikuti kebijakan Bank Indonesia
+ * (keputusan pemilik, ADR 0010 §5 nomor 3). Berlaku untuk semua provider,
+ * bukan hanya Piti. Konstanta tinggal di contracts agar UI memakai nilai yang
+ * sama dengan policy server.
  */
-export const QRIS_MAX_AMOUNT = 10_000_000;
+export { QRIS_MAX_AMOUNT };
 
 export function exceedsQrisLimit(method: PaymentMethod, amount: number): boolean {
   return method === 'qris' && amount > QRIS_MAX_AMOUNT;

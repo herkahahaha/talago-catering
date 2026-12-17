@@ -101,11 +101,15 @@ export interface PaymentGateway {
    */
   renewCharge?(input: RenewChargeInput): Promise<ChargeResult>;
   verifyWebhook(rawBody: string, signature: string | null, context?: WebhookRequestContext): boolean;
+  /**
+   * Kembalikan `null` untuk event yang sah tetapi tidak perlu diproses
+   * (mis. `webhook.test` atau tipe event baru yang belum dikenal).
+   */
   normalizeWebhook?(
     rawBody: string,
     signature: string | null,
     context?: WebhookRequestContext,
-  ): PaymentNotification;
+  ): PaymentNotification | null;
   /** Optional provider-specific HTTP 200 acknowledgement body. */
   buildWebhookAcknowledgement?(rawBody: string): Record<string, unknown>;
 }

@@ -1,0 +1,17 @@
+{
+  "id": "evt_piti_va_expired_001",
+  "type": "payment.expired",
+  "mode": "test",
+  "created_at": "2026-12-17T21:50:00Z",
+  "data": {
+    "object": "payment",
+    "id": "pay_k5kTnFHwumXSiZLLzMvjviZk",
+    "method": "va",
+    "status": "expired",
+    "amount": 10000,
+    "total": 10000,
+    "paid_at": null,
+    "paid_late": false,
+    "review_reason": null
+  }
+}

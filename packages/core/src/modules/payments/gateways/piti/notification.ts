@@ -30,13 +30,20 @@ function invalidWebhook(message: string): Error {
  *
  * Panggil setelah `verifyWebhook` berhasil. Fungsi ini tidak memverifikasi signature.
  */
-export function normalizePitiPaymentEvent(rawBody: string): PaymentNotification {
+export function normalizePitiPaymentEvent(rawBody: string): PaymentNotification | null {
   let json: unknown;
   try {
     json = JSON.parse(rawBody);
   } catch {
     throw invalidWebhook('Payload webhook Piti bukan JSON yang valid.');
   }
+
+  // Dashboard mengirim `webhook.test` saat URL disimpan/diminta test, dan Piti
+  // dapat menambah tipe event baru. Event yang tidak mengubah pembayaran cukup
+  // di-acknowledge 2xx dan diabaikan (dokumentasi Piti: Webhooks).
+  const eventType = (json as { type?: unknown } | null)?.type;
+  if (eventType !== 'payment.paid' && eventType !== 'payment.expired') return null;
+
   const parsed = webhookEventSchema.safeParse(json);
   if (!parsed.success) throw invalidWebhook('Payload webhook Piti tidak lengkap.');
 

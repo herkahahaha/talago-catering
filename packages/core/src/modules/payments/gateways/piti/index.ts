@@ -95,7 +95,7 @@ export class PitiPaymentGateway implements PaymentGateway {
     rawBody: string,
     _signature: string | null,
     _context?: WebhookRequestContext,
-  ): PaymentNotification {
+  ): PaymentNotification | null {
     return normalizePitiPaymentEvent(rawBody);
   }
 

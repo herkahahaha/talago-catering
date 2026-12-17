@@ -1,0 +1,17 @@
+{
+  "id": "evt_piti_va_paid_bsi_001",
+  "type": "payment.paid",
+  "mode": "test",
+  "created_at": "2026-12-17T20:48:36Z",
+  "data": {
+    "object": "payment",
+    "id": "pay_cWi2YboDBkThYHnUiGjGikwL",
+    "method": "va",
+    "status": "paid",
+    "amount": 1400000,
+    "total": 1400000,
+    "paid_at": "2026-12-17T20:48:36Z",
+    "paid_late": false,
+    "review_reason": null
+  }
+}

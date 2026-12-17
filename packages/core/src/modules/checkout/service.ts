@@ -507,9 +507,13 @@ export async function handlePaymentWebhook(
 
   let parsed: unknown;
   try {
-    parsed = gateway.normalizeWebhook
+    const normalized = gateway.normalizeWebhook
       ? gateway.normalizeWebhook(input.rawBody, input.signature, input.context)
       : JSON.parse(input.rawBody);
+    // Adapter mengembalikan null untuk event yang valid tapi tidak mengubah
+    // pembayaran (mis. webhook.test). Tetap di-acknowledge tanpa efek.
+    if (normalized === null && gateway.normalizeWebhook) return { outcome: 'ignored' };
+    parsed = normalized;
   } catch {
     throw new AppError('VALIDATION_ERROR', 'Payload webhook tidak sesuai kontrak.');
   }

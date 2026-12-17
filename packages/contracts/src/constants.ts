@@ -20,6 +20,12 @@ export const DEFAULTS = {
   timezone: 'Asia/Jakarta',
 } as const;
 
+/**
+ * Batas QRIS Bank Indonesia (ADR 0010 §5 nomor 3). Shared agar policy server
+ * dan UI keduanya memakai angka yang sama saat menentukan fallback ke VA.
+ */
+export const QRIS_MAX_AMOUNT = 10_000_000;
+
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   pending_payment: 'Menunggu pembayaran',
   paid: 'Dibayar',
