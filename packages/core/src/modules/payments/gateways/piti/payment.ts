@@ -136,6 +136,14 @@ const PITI_BANK_NAMES: Record<string, string> = {
   danamon: 'Danamon',
 };
 
+/**
+ * Sandbox tidak mengembalikan konten QR, sehingga QRIS Piti ditampilkan sebagai
+ * tautan ke checkout Piti (`presentationType: redirect`) bila URL tersedia.
+ */
+function qrisPresentation(payment: PitiPayment): { presentationType?: 'redirect' } {
+  return payment.checkout_url && !payment.qris?.content ? { presentationType: 'redirect' } : {};
+}
+
 /** Mengambil bank dan nomor VA dari bentuk datar (sandbox) atau bersarang (dokumentasi). */
 function resolveVirtualAccount(
   payment: PitiPayment,
@@ -195,6 +203,7 @@ export function normalizePitiCreatePaymentResponse(
       expiresAt: new Date(payment.expires_at),
       payload: {
         ...sharedPayload,
+        ...qrisPresentation(payment),
         qrisContent: payment.qris?.content ?? null,
         qrisExpiresAt: payment.qris?.expires_at ?? null,
       },
@@ -214,6 +223,7 @@ export function normalizePitiCreatePaymentResponse(
       ...sharedPayload,
       vaBank: va.bank,
       vaBankName: va.bankName,
+      bankName: va.bankName,
       vaNumber: va.number,
     },
   };
@@ -254,6 +264,7 @@ export function normalizePitiRenewResponse(json: unknown, input: RenewChargeInpu
       net: payment.net,
       feePayer: payment.fee_payer,
       checkoutUrl: payment.checkout_url ?? null,
+      ...qrisPresentation(payment),
       qrisExpiresAt: payment.qris?.expires_at ?? null,
     },
   };
