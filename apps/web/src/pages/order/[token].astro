@@ -1,6 +1,8 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+import QRCode from 'qrcode';
 import OrderStatusActions from '../../islands/OrderStatusActions';
+import QrisRefresher from '../../islands/QrisRefresher';
 import { serverApi } from '../../lib/api';
 import { formatDate, formatTime, rp } from '../../lib/format';
 import type { OrderDto } from '@catering/contracts';
@@ -53,6 +55,14 @@ const rank = order ? (statusRank[order.status] ?? 0) : -1;
 const isClosed = order?.status === 'expired' || order?.status === 'cancelled_refunded';
 const payment = order?.payment ?? null;
 const presentation = payment?.presentation ?? null;
+// Gambar QR dibuat di server dari payload QRIS. Gateway tidak mengirim gambar siap pakai.
+const qrPayload = presentation?.type === 'qris' ? presentation.qrPayload : null;
+const qrImageUrl =
+  presentation?.type === 'qris' && presentation.qrImageUrl
+    ? presentation.qrImageUrl
+    : qrPayload
+      ? await QRCode.toDataURL(qrPayload, { margin: 1, width: 280, errorCorrectionLevel: 'M' })
+      : null;
 const pendingPayment = order?.status === 'pending_payment';
 const paymentMethodLabel =
   presentation?.type === 'qris'
@@ -221,17 +231,25 @@ const badgeClass = !order
 
                 {presentation?.type === 'qris' && (
                   <div class="payment-instrument">
-                    {presentation.qrImageUrl ? (
+                    {qrImageUrl ? (
                       <img
                         class="payment-qr"
-                        src={presentation.qrImageUrl}
+                        src={qrImageUrl}
                         alt="Kode QR pembayaran"
                         loading="lazy"
                       />
-                    ) : presentation.qrPayload ? (
-                      <code class="reference">{presentation.qrPayload}</code>
+                    ) : qrPayload ? (
+                      <code class="reference">{qrPayload}</code>
                     ) : (
                       <span class="reference">{payment?.reference ?? '—'}</span>
+                    )}
+                    {presentation.qrExpiresAt && (
+                      <QrisRefresher
+                        client:only="solid-js"
+                        orderId={order.id}
+                        token={token ?? ''}
+                        expiresAt={presentation.qrExpiresAt}
+                      />
                     )}
                   </div>
                 )}
