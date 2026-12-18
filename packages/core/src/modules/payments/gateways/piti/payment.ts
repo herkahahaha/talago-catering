@@ -204,8 +204,8 @@ export function normalizePitiCreatePaymentResponse(
       payload: {
         ...sharedPayload,
         ...qrisPresentation(payment),
-        qrisContent: payment.qris?.content ?? null,
-        qrisExpiresAt: payment.qris?.expires_at ?? null,
+        qrPayload: payment.qris?.content ?? null,
+        qrExpiresAt: payment.qris?.expires_at ?? null,
       },
     };
   }
@@ -312,7 +312,8 @@ export function normalizePitiRenewResponse(json: unknown, input: RenewChargeInpu
       feePayer: payment.fee_payer,
       checkoutUrl: payment.checkout_url ?? null,
       ...qrisPresentation(payment),
-      qrisExpiresAt: payment.qris?.expires_at ?? null,
+      qrPayload: payment.qris?.content ?? null,
+      qrExpiresAt: payment.qris?.expires_at ?? null,
     },
   };
 }

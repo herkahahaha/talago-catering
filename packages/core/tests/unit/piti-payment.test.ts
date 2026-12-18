@@ -184,7 +184,7 @@ describe('normalizePitiCreatePaymentResponse', () => {
       method: 'qris',
       total: 910_000,
       feePayer: 'merchant',
-      qrisExpiresAt: '2026-12-17T10:05:00.000Z',
+      qrExpiresAt: '2026-12-17T10:05:00.000Z',
     });
     expect(JSON.stringify(result.payload)).not.toMatch(/lbp_|whsec_/);
   });

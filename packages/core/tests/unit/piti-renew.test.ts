@@ -56,7 +56,7 @@ describe('normalizePitiRenewResponse', () => {
     expect(result.gatewayRef).toBe('pay_qris_1');
     expect(result.reference).toBe('attempt-1-key');
     expect(result.expiresAt.toISOString()).toBe('2026-12-17T11:00:00.000Z');
-    expect(result.payload).toMatchObject({ qrisExpiresAt: '2026-12-17T10:12:00.000Z', total: 910_000 });
+    expect(result.payload).toMatchObject({ qrExpiresAt: '2026-12-17T10:12:00.000Z', total: 910_000 });
   });
 
   it('menolak respons untuk payment lain', () => {

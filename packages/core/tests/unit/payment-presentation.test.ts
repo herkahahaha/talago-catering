@@ -13,6 +13,7 @@ describe('toPaymentPresentationDto', () => {
       type: 'qris',
       qrPayload: 'QRIS-PAYLOAD',
       qrImageUrl: 'https://cdn.example.com/qr.png',
+      qrExpiresAt: null,
       isSimulation: true,
     });
   });

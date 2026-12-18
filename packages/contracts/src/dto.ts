@@ -144,6 +144,8 @@ export type PaymentPresentationDto =
       type: 'qris';
       qrPayload: string | null;
       qrImageUrl: string | null;
+      /** Batas waktu QR (ISO). Jika lewat, QR diperbarui lewat renew. */
+      qrExpiresAt: string | null;
       isSimulation: boolean;
     }
   | {

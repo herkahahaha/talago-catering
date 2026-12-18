@@ -49,6 +49,27 @@ describe('presentasi pembayaran Piti', () => {
     });
   });
 
+  it('QRIS dengan qris.content (bentuk dokumentasi) ditampilkan sebagai QR, bukan tautan', () => {
+    // Fixture sintetis: sandbox tidak mengembalikan qris.content. Bentuk ini mengikuti dokumentasi.
+    const base = loadFixture('charge-qris-response.json') as Record<string, unknown>;
+    const withContent = {
+      ...base,
+      qris: {
+        content: '00020101021226670016COM.TEST01189360091100000000000303UMI51440014ID.CO.QRIS.WWW',
+        expires_at: '2026-12-17T10:05:00Z',
+      },
+    };
+    const result = normalizePitiCreatePaymentResponse(withContent, qrisInput, 'attempt-qris-1');
+    expect(result.payload).not.toHaveProperty('presentationType');
+    expect(toPaymentPresentationDto('qris', result.payload)).toEqual({
+      type: 'qris',
+      qrPayload: '00020101021226670016COM.TEST01189360091100000000000303UMI51440014ID.CO.QRIS.WWW',
+      qrImageUrl: null,
+      qrExpiresAt: '2026-12-17T10:05:00Z',
+      isSimulation: false,
+    });
+  });
+
   it('renew QR tetap ditampilkan sebagai tautan checkout Piti', () => {
     const renewed = normalizePitiRenewResponse(loadFixture('charge-qris-response.json'), {
       gatewayRef: 'pay_nnKgtK5d8q1DzjjNPCa8JuJg',

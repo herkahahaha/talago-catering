@@ -43,7 +43,7 @@ describe('Piti create response from real sandbox fixtures', () => {
       total: 1_400_000,
       net: 1_390_200,
       checkoutUrl: 'https://pay.piti.id/pay/pay_nnKgtK5d8q1DzjjNPCa8JuJg',
-      qrisContent: null,
+      qrPayload: null,
     });
   });
 
