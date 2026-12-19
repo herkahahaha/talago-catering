@@ -34,7 +34,20 @@ export function loadEnv(): void {
   }
 }
 
-const envSchema = z.object({
+/**
+ * Nilai default/placeholder yang tertulis di repo. Di production nilai ini
+ * berarti siapa pun yang membaca repo dapat memalsukan signature webhook
+ * (gateway mock memakai PAYMENT_WEBHOOK_SECRET) dan melunasi order tanpa
+ * membayar, jadi konfigurasi seperti itu ditolak saat startup (fail-closed).
+ */
+const KNOWN_PLACEHOLDER_SECRETS = new Set([
+  'dev-session-secret-change-me-please-32b',
+  'dev-captcha-secret-change-me-32b',
+  'dev-webhook-secret',
+  'admin12345',
+]);
+
+export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   ROLE: z.enum(['web', 'worker']).default('web'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
@@ -69,6 +82,29 @@ const envSchema = z.object({
   ADMIN_EMAIL: z.string().default('admin@catering.local'),
   ADMIN_PASSWORD: z.string().min(8).default('admin12345'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV !== 'production') return;
+  const machineSecrets: Array<[string, string]> = [
+    ['SESSION_SECRET', env.SESSION_SECRET],
+    ['CAPTCHA_SECRET', env.CAPTCHA_SECRET],
+    ['PAYMENT_WEBHOOK_SECRET', env.PAYMENT_WEBHOOK_SECRET],
+  ];
+  for (const [name, value] of machineSecrets) {
+    if (value.length < 16 || KNOWN_PLACEHOLDER_SECRETS.has(value) || /change_?me/i.test(value)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [name],
+        message: `${name} wajib diisi dengan nilai acak minimal 16 karakter di production (bukan default/placeholder repo).`,
+      });
+    }
+  }
+  if (KNOWN_PLACEHOLDER_SECRETS.has(env.ADMIN_PASSWORD) || /change_?me/i.test(env.ADMIN_PASSWORD)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['ADMIN_PASSWORD'],
+      message: 'ADMIN_PASSWORD wajib diganti dari nilai default repo di production.',
+    });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;
