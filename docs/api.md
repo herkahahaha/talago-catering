@@ -55,7 +55,7 @@ Content-Type: application/json
   ],
   "delivery": {
     "windowId": "…",
-    "address": { "line": "Jl. Gajah Mada No. 12", "district": "Pontianak Kota" },
+    "address": { "line": "Jl. Gajah Mada No. 12", "district": "Sintang Kota" },
     "recipientName": "Ibu Rina",
     "recipientPhone": "081234567890"
   },

@@ -22,7 +22,7 @@ baris dicek ulang ke kode (mis. keputusan #6 dan token tampilan 30 menit).
 | 5 | Cut-off H-1 18.00 | `daily_capacity.cut_off_at`, default H-1 18:00 WIB | ✅ |
 | 6 | PO dibayar di muka | order PO `hold=true` sampai pembayaran; tunai langsung lunas | ✅ |
 | 7 | Refund manual soft launch | `refunds.status=queued` → admin menyelesaikan | ✅ |
-| 8 | Satu kota, ongkir gratis | zona tunggal Pontianak, `delivery.fee=0`, `resolveServiceArea` | ✅ |
+| 8 | Satu kota, ongkir gratis | zona tunggal Sintang, `delivery.fee=0`, `resolveServiceArea` | ✅ |
 | 9 | Jendela antar (pending) | jendela antar **opsional**; admin dapat mengatur manual; alur tamu tidak memaksa pilih | 🟡 |
 
 ## §3 Model kapasitas

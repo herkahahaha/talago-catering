@@ -83,7 +83,7 @@ export default function () {
       serviceDate: day.date,
       items: [{ menuItemId: item.id, portions: 50 }],
       delivery: {
-        address: { line: 'Jl. Load Test No. 1', district: 'Pontianak Kota' },
+        address: { line: 'Jl. Load Test No. 1', district: 'Sintang Kota' },
       },
       paymentMethod: 'qris',
       captchaToken: `${challenge.challengeId}.${answer}`,
