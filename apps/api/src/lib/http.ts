@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { AppError } from '@catering/core';
 import type { AppEnv } from '../types';
 
-export function ok<T>(c: Context<AppEnv>, data: T, status: 200 | 201 = 200) {
+export function ok<T>(c: Context<AppEnv>, data: T, status: 200 | 201 = 200): Response {
   return c.json({ data }, status);
 }
 

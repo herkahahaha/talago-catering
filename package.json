@@ -46,10 +46,5 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.76.0"
   },
-  "type": "module",
-  "pnpm": {
-    "overrides": {
-      "@emnapi/runtime": "1.11.3"
-    }
-  }
+  "type": "module"
 }
