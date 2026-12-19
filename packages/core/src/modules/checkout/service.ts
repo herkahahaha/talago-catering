@@ -44,6 +44,7 @@ import {
   markPaymentPaid,
   markPaymentStatus,
   markWebhookProcessed,
+  recordCashPayment,
   releaseWebhookClaim,
   signWebhookPayload,
   toInstructionsDto,
@@ -1039,7 +1040,7 @@ export async function createAdminOrder(
   const token = deriveStatusToken(`admin:${randomToken(12)}`);
 
   const order = await withTransaction(exec, async (tx) => {
-    return createPendingOrder(tx, {
+    const created = await createPendingOrder(tx, {
       customerId: customer.id,
       serviceDate: input.serviceDate,
       source: input.source,
@@ -1062,18 +1063,66 @@ export async function createAdminOrder(
       holdMinutes: 60,
       ignoreCutoff: true,
     });
+
+    // Tunai bukan metode gateway (Piti hanya qris/va). Catat di transaksi yang
+    // sama dengan order agar order lunas tidak pernah tercipta tanpa payment
+    // dan tanpa kemungkinan kapasitas terkunci akibat kegagalan pasca-commit.
+    if (!hold) {
+      await recordCashPayment(tx, { orderId: created.id, amount: created.total });
+    }
+    return created;
   });
 
-  if (!hold) {
-    const createdPayment = await createPaymentForOrder(exec, order, { method: 'cash', customerName: input.customerName });
-    await markPaymentPaid(exec, createdPayment.payment.id, { paidAt: new Date() });
-    await recordAudit(exec, {
-      actor: { type: 'staff', id: actor.id, label: actor.label },
-      entity: 'payment',
-      entityId: createdPayment.payment.id,
-      action: 'cash_payment_recorded',
-      after: { orderNo: order.orderNo, amount: order.total },
-    });
+  if (hold) {
+    // Order PO/manual non-tunai wajib membuat tagihan gateway (VA/QRIS) seperti
+    // checkout tamu. Tanpa ini tidak ada baris payment maupun outbox charge,
+    // sehingga Piti tidak pernah menerima charge dan nomor VA tidak muncul.
+    try {
+      await createPaymentForOrder(exec, order, {
+        method: input.paymentMethod,
+        ...(input.vaBank ? { vaBank: input.vaBank } : {}),
+        customerName: input.customerName,
+      });
+    } catch (error) {
+      // Order sudah ter-commit, jadi batalkan dan lepaskan reservasinya. Tanpa
+      // kompensasi ini admin yang mengganti metode akan ditolak CAPACITY_FULL
+      // karena porsi attempt gagal tetap terkunci.
+      console.error('[admin-order] gagal membuat tagihan', error);
+      await recordAudit(exec, {
+        actor: { type: 'system', label: 'payment-gateway' },
+        entity: 'order',
+        entityId: order.id,
+        action: 'payment_creation_failed',
+        after: {
+          orderNo: order.orderNo,
+          method: input.paymentMethod,
+          message: (error as Error).message,
+        },
+      });
+      try {
+        await withTransaction(exec, async (tx) => {
+          await cancelOrderState(tx, order, {
+            actor: { type: 'staff', id: actor.id, label: actor.label },
+            reason: 'Gagal membuat tagihan pembayaran saat order dibuat',
+            byAdmin: true,
+          });
+        });
+      } catch (cancelError) {
+        console.error('[admin-order] gagal membatalkan order setelah charge gagal', cancelError);
+      }
+      throw error;
+    }
+  } else {
+    const paidPayment = await getLatestPaymentForOrder(exec, order.id);
+    if (paidPayment) {
+      await recordAudit(exec, {
+        actor: { type: 'staff', id: actor.id, label: actor.label },
+        entity: 'payment',
+        entityId: paidPayment.id,
+        action: 'cash_payment_recorded',
+        after: { orderNo: order.orderNo, amount: order.total },
+      });
+    }
   }
 
   await recordAudit(exec, {

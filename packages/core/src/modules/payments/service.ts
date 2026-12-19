@@ -967,6 +967,40 @@ export async function createPaymentForOrder(
   };
 }
 
+/**
+ * Catat pembayaran tunai penuh secara lokal.
+ *
+ * Tunai bukan metode gateway: Piti hanya menyediakan qris/va, sehingga
+ * memanggil `createPaymentForOrder({ method: 'cash' })` akan ditolak pola
+ * kapabilitas dan — karena order sudah ter-commit — meninggalkan order lunas
+ * dengan kapasitas terkunci tanpa baris payment. Fungsi ini sengaja tidak
+ * menyentuh outbox maupun provider.
+ */
+export async function recordCashPayment(
+  exec: Executor,
+  input: { orderId: string; amount: number; paidAt?: Date },
+): Promise<PaymentRow> {
+  const paidAt = input.paidAt ?? new Date();
+  const [payment] = await exec
+    .insert(payments)
+    .values({
+      orderId: input.orderId,
+      gatewayRef: `CASH-${randomToken(16)}`,
+      method: 'cash',
+      status: 'paid',
+      amount: input.amount,
+      reference: 'Tunai diterima oleh admin',
+      instructions: 'Pembayaran tunai dicatat oleh admin; tidak ada tagihan gateway.',
+      payload: { kind: 'cash', recordedBy: 'admin' },
+      expiresAt: paidAt,
+      paidAt,
+      chargeState: 'created',
+    })
+    .returning();
+  if (!payment) throw new AppError('PAYMENT_ERROR', 'Gagal mencatat pembayaran tunai.');
+  return payment;
+}
+
 /** Batas pembayaran parsial per invoice/order (ADR 0002 O4, ADR 0004 T1). */
 export const MAX_PARTIAL_PAYMENTS_PER_ORDER = 2;
 

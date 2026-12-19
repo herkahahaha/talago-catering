@@ -48,9 +48,8 @@ async function newQrisOrder(phone = '081234567890') {
     },
     { id: ctx.adminId, label: 'Admin Tes' },
   );
-  // Order QRIS dibuat dengan hold; tagihan baru dibuat saat pelanggan
-  // membuka halaman status atau menekan "buat tagihan ulang".
-  await retryOrderPayment(ctx.db, { orderId: created.order.id, method: 'qris' });
+  // Order QRIS dibuat dengan hold dan tagihannya langsung dibuat oleh
+  // createAdminOrder (sama seperti checkout tamu).
   return created;
 }
 
@@ -170,6 +169,12 @@ describe('availableActions mengikuti state server', () => {
       },
       { id: ctx.adminId, label: 'Admin Tes' },
     );
+
+    // Simulasikan data lama/gagal: order tanpa baris payment sama sekali.
+    await ctx.db.execute(sql`
+      DELETE FROM payment_charge_outbox WHERE order_id = ${created.order.id}
+    `);
+    await ctx.db.execute(sql`DELETE FROM payments WHERE order_id = ${created.order.id}`);
 
     const order = await getOrderDtoById(ctx.db, created.order.id);
     expect(order.payment).toBeNull();
@@ -508,6 +513,11 @@ describe('charge outbox (saga)', () => {
       { id: ctx.adminId, label: 'Admin Tes' },
     );
 
+    // Tagihan pertama sudah dibuat createAdminOrder. Kedaluwarsakan agar retry
+    // benar-benar membuat attempt baru dan memanggil provider.
+    const [first] = await listPaymentsForOrder(ctx.db, created.order.id);
+    await expirePayment(first!.id);
+
     const gateway = getPaymentGateway();
     const original = gateway.createCharge.bind(gateway);
     let visibleInOtherConnection = -1;
@@ -528,8 +538,9 @@ describe('charge outbox (saga)', () => {
     }
 
     // Koneksi lain melihat baris payment saat provider dipanggil → transaksi
-    // pembuatan sudah commit sebelum charge eksternal dibuat.
-    expect(visibleInOtherConnection).toBe(1);
+    // pembuatan sudah commit sebelum charge eksternal dibuat. Attempt lama
+    // tetap tersimpan sebagai histori, sehingga total dua baris yang terlihat.
+    expect(visibleInOtherConnection).toBe(2);
 
     const outbox = await ctx.db.execute(sql`
       SELECT status, idempotency_key, attempts
