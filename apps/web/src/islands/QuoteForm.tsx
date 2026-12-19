@@ -1,4 +1,4 @@
-import { Show, createSignal } from 'solid-js';
+import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { apiFetch, ClientError } from '../lib/client';
 
 export default function QuoteForm(props: { maxPortions?: number }) {
@@ -15,10 +15,49 @@ export default function QuoteForm(props: { maxPortions?: number }) {
   const [done, setDone] = createSignal(false);
   const [error, setError] = createSignal<{ message: string; hint?: string } | null>(null);
 
+  // Submit kedua (mis. Enter saat request pertama masih berjalan) tidak boleh
+  // menimpa status request yang lebih baru, dan satu request boleh membalas
+  // tepat sekali. Tanpa ini tombol bisa tampak "Mengirim…" terus.
+  let inFlight = false;
+  let submitSeq = 0;
+
+  // Bfcache memulihkan DOM + state JS tanpa memuat ulang island. Bila halaman
+  // ditinggalkan saat request berjalan, tombol bisa kembali dalam status
+  // "Mengirim…" walaupun request sudah selesai di server.
+  onMount(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      inFlight = false;
+      submitSeq += 1;
+      setSubmitting(false);
+      setError(null);
+    };
+    window.addEventListener('pageshow', onPageShow);
+    onCleanup(() => window.removeEventListener('pageshow', onPageShow));
+  });
+
+  function resetForm() {
+    setName('');
+    setPhone('');
+    setEmail('');
+    setCompany('');
+    setServiceDate('');
+    setPortions(maxPortions() + 1);
+    setNotes('');
+    setConsent(false);
+    setError(null);
+    setSubmitting(false);
+    setDone(false);
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (inFlight) return;
+    inFlight = true;
+    const seq = ++submitSeq;
     setError(null);
     setSubmitting(true);
+
     try {
       await apiFetch('/quotes', {
         method: 'POST',
@@ -41,7 +80,11 @@ export default function QuoteForm(props: { maxPortions?: number }) {
         setError({ message: 'Gagal mengirim permintaan.' });
       }
     } finally {
-      setSubmitting(false);
+      // Hanya request terakhir yang boleh mengubah status tombol.
+      if (seq === submitSeq) {
+        inFlight = false;
+        setSubmitting(false);
+      }
     }
   }
 
@@ -49,11 +92,14 @@ export default function QuoteForm(props: { maxPortions?: number }) {
     <Show
       when={!done()}
       fallback={
-        <div class="alert alert-info">
+        <div class="alert alert-info" role="status">
           <strong>Permintaan terkirim.</strong>
           <p style="margin: 0.4rem 0 0">
             Tim kami akan menghubungi Anda dalam 1×24 jam kerja untuk menyepakati menu, harga, dan jadwal.
           </p>
+          <button class="btn btn-ghost btn-sm" type="button" style="margin-top: 0.9rem" onClick={resetForm}>
+            Kirim permintaan baru
+          </button>
         </div>
       }
     >
@@ -148,7 +194,7 @@ export default function QuoteForm(props: { maxPortions?: number }) {
           <span>Saya setuju data ini dipakai untuk menindaklanjuti permintaan penawaran.</span>
         </label>
         <Show when={error()}>
-          <div class="alert alert-error" style="margin-top: 0.9rem" role="alert">
+          <div class="alert alert-error" style="margin-top: 0.9rem" role="alert" aria-live="polite">
             <strong>{error()!.message}</strong>
             <Show when={error()!.hint}>
               <p style="margin: 0.3rem 0 0">{error()!.hint}</p>
@@ -160,6 +206,7 @@ export default function QuoteForm(props: { maxPortions?: number }) {
           type="submit"
           style="margin-top: 1rem"
           disabled={submitting() || !consent()}
+          aria-busy={submitting()}
         >
           {submitting() ? 'Mengirim…' : 'Kirim permintaan'}
         </button>

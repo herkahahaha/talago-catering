@@ -30,10 +30,20 @@ interface Envelope<T> {
   requestId?: string;
 }
 
+/** Batas waktu permintaan agar island tidak terjebak di status "mengirim". */
+const REQUEST_TIMEOUT_MS = 20_000;
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
   headers.set('accept', 'application/json');
+
+  const controller = new AbortController();
+  const timedOut = () => controller.abort();
+  const timeout = setTimeout(timedOut, REQUEST_TIMEOUT_MS);
+  const callerSignal = init.signal ?? null;
+  const onCallerAbort = () => controller.abort();
+  callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
 
   let response: Response;
   try {
@@ -41,9 +51,21 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       ...init,
       headers,
       credentials: 'include',
+      signal: controller.signal,
     });
   } catch {
+    if (controller.signal.aborted && !callerSignal?.aborted) {
+      throw new ClientError(
+        0,
+        'TIMEOUT',
+        'Permintaan terlalu lama mendapat jawaban.',
+        'Permintaan mungkin sudah tercatat. Periksa halaman penawaran atau hubungi dapur sebelum mengirim ulang.',
+      );
+    }
     throw new ClientError(0, 'NETWORK_ERROR', 'Tidak dapat menghubungi server. Periksa koneksi Anda.');
+  } finally {
+    clearTimeout(timeout);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
   }
 
   const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
