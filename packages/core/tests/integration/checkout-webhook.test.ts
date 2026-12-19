@@ -211,6 +211,38 @@ describe('webhook pembayaran (PRD §4.3)', () => {
     expect((await orderState(ctx, created.order.id))?.status).toBe('pending_payment');
   });
 
+  it('mengabaikan webhook settled ber-nominal salah; order tetap pending_payment', async () => {
+    const date = addDays(todayWib(), 44);
+    await ensureDay(ctx.db, date);
+    await configureDay(ctx, date, { maxRegular: 200 });
+
+    const session = await guestSession(ctx, '081300000007');
+    const created = await placeOrder(ctx, date, session);
+    const payment = await getLatestPaymentForOrder(ctx.db, created.order.id);
+
+    // Signature sah (ditandatangani secret server), tetapi amount diubah
+    // (mis. lewat curl percobaan manipulasi) — harus tidak berefek.
+    const rawBody = JSON.stringify({
+      eventId: `evt-wrong-amount-${crypto.randomUUID()}`,
+      gatewayRef: payment!.gatewayRef,
+      status: 'settled',
+      amount: 1000,
+    });
+    const result = await handlePaymentWebhook(ctx.db, {
+      rawBody,
+      signature: signWebhookPayload(rawBody),
+    });
+
+    expect(result.outcome).toBe('ignored');
+    expect((await orderState(ctx, created.order.id))?.status).toBe('pending_payment');
+    expect((await getLatestPaymentForOrder(ctx.db, created.order.id))?.status).toBe('pending');
+
+    const audits = await ctx.db.execute(
+      sql`SELECT action FROM audit_log WHERE entity_id = ${payment!.id} AND action = 'webhook_amount_mismatch'`,
+    );
+    expect(audits.rows).toHaveLength(1);
+  });
+
   it('mengabaikan webhook dengan gateway reference yang tidak dikenal', async () => {
     const eventId = `evt-unknown-${crypto.randomUUID()}`;
     const rawBody = JSON.stringify({
