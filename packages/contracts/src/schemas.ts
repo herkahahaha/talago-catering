@@ -274,6 +274,13 @@ export const adminCreateOrderSchema = z.object({
   windowId: idSchema.optional(),
   notes: z.string().trim().max(1000).optional(),
   paymentMethod: paymentMethodSchema.default('cash'),
+  vaBank: virtualAccountBankSchema.optional(),
+}).refine((value) => value.paymentMethod !== 'va' || Boolean(value.vaBank), {
+  message: 'Pilih bank untuk pembayaran Virtual Account.',
+  path: ['vaBank'],
+}).refine((value) => !value.vaBank || value.paymentMethod === 'va', {
+  message: 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.',
+  path: ['vaBank'],
 });
 export type AdminCreateOrderInput = z.infer<typeof adminCreateOrderSchema>;
 
