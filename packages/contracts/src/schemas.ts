@@ -88,22 +88,28 @@ export const captchaVerifySchema = z.object({
 
 /* ─────────────────────────── order tamu ─────────────────────────── */
 
-export const orderItemInputSchema = z.object({
+/**
+ * Skema order/payment sengaja `strictObject`: field uang (`amount`, `total`,
+ * `price`, `unitPrice`, `subtotal`, `deliveryFee`) tidak pernah diterima dari
+ * klien — harga selalu dihitung server dari katalog DB. Payload curl/inspect
+ * yang menyisipkan field tersebut ditolak (400), bukan diam-diam diabaikan.
+ */
+export const orderItemInputSchema = z.strictObject({
   menuItemId: idSchema,
   portions: z.number().int().min(1).max(1000),
 });
 
-export const deliveryAddressInputSchema = z.object({
+export const deliveryAddressInputSchema = z.strictObject({
   line: z.string().trim().min(5).max(300),
   district: z.string().trim().max(120).optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
 });
 
-export const createOrderSchema = z.object({
+export const createOrderSchema = z.strictObject({
   serviceDate: dateSchema,
   items: z.array(orderItemInputSchema).min(1).max(30),
-  delivery: z.object({
+  delivery: z.strictObject({
     windowId: idSchema.optional(),
     address: deliveryAddressInputSchema,
     recipientName: z.string().trim().min(2).max(120).optional(),
@@ -129,7 +135,7 @@ export const cancelOrderSchema = z.object({
 });
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 
-export const paymentRetrySchema = z.object({
+export const paymentRetrySchema = z.strictObject({
   method: paymentMethodSchema.optional(),
   vaBank: virtualAccountBankSchema.optional(),
 }).refine((value) => !value.vaBank || value.method === 'va', { message: 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.', path: ['vaBank'] });
@@ -262,7 +268,7 @@ export const adminUpdateOrderStatusSchema = z.object({
 });
 export type AdminUpdateOrderStatusInput = z.infer<typeof adminUpdateOrderStatusSchema>;
 
-export const adminCreateOrderSchema = z.object({
+export const adminCreateOrderSchema = z.strictObject({
   source: z.enum(['po', 'manual']),
   serviceDate: dateSchema,
   customerName: z.string().trim().min(2).max(120),
