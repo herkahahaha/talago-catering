@@ -1074,26 +1074,6 @@ export async function createAdminOrder(
       action: 'cash_payment_recorded',
       after: { orderNo: order.orderNo, amount: order.total },
     });
-  } else {
-    // Tagihan QRIS/VA dibuat saat order dibuat, seperti checkout storefront,
-    // agar pelanggan langsung melihat QR atau nomor VA di halaman status.
-    try {
-      await createPaymentForOrder(exec, order, {
-        method: input.paymentMethod,
-        ...(input.vaBank ? { vaBank: input.vaBank } : {}),
-        customerName: input.customerName,
-      });
-    } catch (error) {
-      // Order tetap sah; tagihan bisa dibuat ulang dari halaman status.
-      console.error('[admin-order] gagal membuat tagihan', error);
-      await recordAudit(exec, {
-        actor: { type: 'staff', id: actor.id, label: actor.label },
-        entity: 'order',
-        entityId: order.id,
-        action: 'payment_creation_failed',
-        after: { orderNo: order.orderNo, message: (error as Error).message },
-      });
-    }
   }
 
   await recordAudit(exec, {
