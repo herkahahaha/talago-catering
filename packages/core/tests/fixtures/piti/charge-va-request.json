@@ -1,0 +1,10 @@
+{
+  "amount": 1400000,
+  "reference": "pay_X4dQ1LiYhX58XCVZ6uYu3I7eIGnYpAli",
+  "method": "va",
+  "va_bank": "bri",
+  "expires_in": 3600,
+  "customer": {
+    "name": "Uji VA BRI"
+  }
+}

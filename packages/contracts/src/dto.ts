@@ -144,6 +144,8 @@ export type PaymentPresentationDto =
       type: 'qris';
       qrPayload: string | null;
       qrImageUrl: string | null;
+      /** Batas waktu QR (ISO). Jika lewat, QR diperbarui lewat renew. */
+      qrExpiresAt: string | null;
       isSimulation: boolean;
     }
   | {
@@ -165,6 +167,15 @@ export type PaymentPresentationDto =
       type: 'generic';
       isSimulation: boolean;
     };
+
+/** Opsi pembayaran publik yang aktif pada gateway saat ini. */
+export interface PaymentOptionsDto {
+  provider: string;
+  methods: string[];
+  /** Bank VA yang diizinkan gateway aktif (lowercase), dipakai untuk memfilter pilihan bank. */
+  vaBanks: string[];
+  qrisMaxAmount: number;
+}
 
 export interface PaymentInstructionsDto {
   gatewayRef: string;

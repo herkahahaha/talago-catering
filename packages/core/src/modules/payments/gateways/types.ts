@@ -40,6 +40,8 @@ export interface PaymentNotification {
   amount: number;
   method?: PaymentMethod;
   paidAt?: string;
+  /** True when the provider recorded a payment after its expiry (provider-neutral late payment flag). */
+  paidLate?: boolean;
 }
 
 export interface PaymentInquiryInput {
@@ -67,6 +69,15 @@ export interface WebhookRequestContext {
   headers: Record<string, string | undefined>;
 }
 
+export interface RenewChargeInput {
+  /** Provider reference (payment id) of the existing charge. */
+  gatewayRef: string;
+  /** Reference that the caller already stores for this payment attempt. */
+  reference: string;
+  /** Amount of the existing charge; the renewed charge must match it. */
+  amount: number;
+}
+
 export interface CancelChargeInput {
   gatewayRef: string;
   reason: string;
@@ -84,12 +95,21 @@ export interface PaymentGateway {
    * tanpa implementasi agar service tidak mengklaim tagihan sudah batal.
    */
   cancelCharge?(input: CancelChargeInput): Promise<boolean>;
+  /**
+   * Memperbarui QR pada payment yang sama tanpa membuat attempt baru.
+   * Opsional: hanya adapter yang mendukung renew QR yang mengimplementasikannya.
+   */
+  renewCharge?(input: RenewChargeInput): Promise<ChargeResult>;
   verifyWebhook(rawBody: string, signature: string | null, context?: WebhookRequestContext): boolean;
+  /**
+   * Kembalikan `null` untuk event yang sah tetapi tidak perlu diproses
+   * (mis. `webhook.test` atau tipe event baru yang belum dikenal).
+   */
   normalizeWebhook?(
     rawBody: string,
     signature: string | null,
     context?: WebhookRequestContext,
-  ): PaymentNotification;
+  ): PaymentNotification | null;
   /** Optional provider-specific HTTP 200 acknowledgement body. */
   buildWebhookAcknowledgement?(rawBody: string): Record<string, unknown>;
 }

@@ -46,6 +46,14 @@ const METHOD_OPTIONS = [
   { value: 'va', label: 'Virtual Account (menunggu bayar)' },
 ];
 
+// Server memvalidasi bank terhadap konfigurasi merchant (PITI_VA_BANKS / DOKU_VA_BANKS).
+const VA_BANK_OPTIONS = [
+  { value: 'bri', label: 'BRI' },
+  { value: 'mandiri', label: 'Mandiri' },
+  { value: 'bsi', label: 'BSI' },
+  { value: 'bca', label: 'BCA' },
+];
+
 function NewOrderPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -60,6 +68,7 @@ function NewOrderPage() {
   const [addressLine, setAddressLine] = createSignal('Ambil di tempat');
   const [district, setDistrict] = createSignal('Sintang Kota');
   const [method, setMethod] = createSignal<'cash' | 'qris' | 'va'>('cash');
+  const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bri');
   const [notes, setNotes] = createSignal('');
   const [rows, setRows] = createSignal<ItemRow[]>([]);
   const [busy, setBusy] = createSignal(false);
@@ -171,6 +180,7 @@ function NewOrderPage() {
         addressLine: addressLine().trim(),
         district: district().trim(),
         paymentMethod: method(),
+        ...(method() === 'va' ? { vaBank: vaBank() } : {}),
         ...(notes().trim() ? { notes: notes().trim() } : {}),
       });
 
@@ -373,6 +383,18 @@ function NewOrderPage() {
                       aria-label="Metode pembayaran"
                     />
                   </div>
+                  <Show when={method() === 'va'}>
+                    <div class="grid gap-2">
+                      <Label for="va-bank">Bank Virtual Account</Label>
+                      <Select
+                        id="va-bank"
+                        value={vaBank()}
+                        onChange={(value) => setVaBank(value as 'bca' | 'bri' | 'mandiri' | 'bsi')}
+                        options={VA_BANK_OPTIONS}
+                        aria-label="Bank Virtual Account"
+                      />
+                    </div>
+                  </Show>
                 </div>
 
                 <div class="grid gap-2">

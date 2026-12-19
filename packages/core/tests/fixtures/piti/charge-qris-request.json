@@ -1,0 +1,9 @@
+{
+  "amount": 1400000,
+  "reference": "pay_X4dQ1LiYhX58XCVZ6uYu3I7eIGnYpAli",
+  "method": "qris",
+  "expires_in": 3600,
+  "customer": {
+    "name": "Uji Sandbox Piti"
+  }
+}

@@ -28,9 +28,11 @@ import {
   type OrderRow,
 } from '../orders/index';
 import {
+  canRenewActiveAttempt,
   claimWebhookEvent,
   createPaymentForOrder,
   inquirePaymentCharge,
+  renewPendingQrisPayment,
   markPaymentChargeReconciled,
   getLatestPaymentForOrder,
   getPaymentByGatewayRef,
@@ -507,9 +509,13 @@ export async function handlePaymentWebhook(
 
   let parsed: unknown;
   try {
-    parsed = gateway.normalizeWebhook
+    const normalized = gateway.normalizeWebhook
       ? gateway.normalizeWebhook(input.rawBody, input.signature, input.context)
       : JSON.parse(input.rawBody);
+    // Adapter mengembalikan null untuk event yang valid tapi tidak mengubah
+    // pembayaran (mis. webhook.test). Tetap di-acknowledge tanpa efek.
+    if (normalized === null && gateway.normalizeWebhook) return { outcome: 'ignored' };
+    parsed = normalized;
   } catch {
     throw new AppError('VALIDATION_ERROR', 'Payload webhook tidak sesuai kontrak.');
   }
@@ -561,6 +567,7 @@ export async function reconcilePaymentByInquiry(
 ): Promise<PaymentInquiryReconciliationResult> {
   const inquiry = await inquirePaymentCharge(exec, paymentId);
   const { payment, gatewayRef, result } = inquiry;
+  const provider = getPaymentGateway().name;
 
   if (result.status === 'not_found') {
     await recordAudit(exec, {
@@ -568,7 +575,7 @@ export async function reconcilePaymentByInquiry(
       entity: 'payment',
       entityId: payment.id,
       action: 'payment_inquiry_not_found',
-      after: { provider: 'doku', method: payment.method, partnerReferenceNo: inquiry.partnerReferenceNo },
+      after: { provider, method: payment.method, partnerReferenceNo: inquiry.partnerReferenceNo },
     });
     return { status: result.status, outcome: 'unchanged', orderId: payment.orderId };
   }
@@ -581,13 +588,13 @@ export async function reconcilePaymentByInquiry(
       entity: 'payment',
       entityId: payment.id,
       action: 'payment_inquiry_result',
-      after: { provider: 'doku', method: payment.method, status: result.status, gatewayRef },
+      after: { provider, method: payment.method, status: result.status, gatewayRef },
     });
     return { status: result.status, outcome: 'unchanged', orderId: payment.orderId };
   }
 
   const data: WebhookPaymentInput = {
-    eventId: `doku-inquiry-${payment.id}-${result.status}-${result.paidAt ?? 'no-paid-time'}`,
+    eventId: `${provider}-inquiry-${payment.id}-${result.status}-${result.paidAt ?? 'no-paid-time'}`,
     gatewayRef,
     status: result.status === 'settled' ? 'settled' : 'failed',
     amount: result.amount ?? payment.amount,
@@ -663,7 +670,7 @@ export async function reconcilePendingDokuVaPayments(
   options: { limit?: number } = {},
 ): Promise<DokuVaReconciliationSummary> {
   const summary: DokuVaReconciliationSummary = { scanned: 0, settled: 0, unchanged: 0, failed: 0 };
-  if (getPaymentGateway().name !== 'doku') return summary;
+  if (!getPaymentGateway().capabilities.supportsInquiry) return summary;
 
   const paymentIds = await listPendingDokuVaPayments(exec, { limit: options.limit });
   if (paymentIds.length === 0) return summary;
@@ -697,7 +704,7 @@ export async function reconcilePendingDokuQrisPayments(
   options: { limit?: number } = {},
 ): Promise<DokuQrisReconciliationSummary> {
   const summary: DokuQrisReconciliationSummary = { scanned: 0, settled: 0, unchanged: 0, failed: 0 };
-  if (getPaymentGateway().name !== 'doku') return summary;
+  if (!getPaymentGateway().capabilities.supportsInquiry) return summary;
 
   const paymentIds = await listPendingDokuQrisPayments(exec, { limit: options.limit });
   if (paymentIds.length === 0) return summary;
@@ -961,6 +968,25 @@ export async function retryOrderPayment(
   }
 
   const customer = await getCustomerById(exec, order.customerId);
+
+  // QRIS pending yang masih berlaku diperbarui QR-nya pada payment yang sama.
+  // Tagihan baru hanya dibuat bila renew tidak tersedia.
+  const activeAttempts = await listPaymentsForOrder(exec, order.id);
+  const renewable = activeAttempts.find((attempt) =>
+    canRenewActiveAttempt(attempt, { ...(input.method ? { method: input.method } : {}), hasVaBank: Boolean(input.vaBank) }),
+  );
+  if (renewable) {
+    const renewed = await renewPendingQrisPayment(exec, renewable.id);
+    await recordAudit(exec, {
+      actor: { type: 'customer', id: order.customerId, label: 'Pelanggan' },
+      entity: 'order',
+      entityId: order.id,
+      action: 'payment_qr_renewed',
+      after: { orderNo: order.orderNo, gatewayRef: renewed.payment.gatewayRef, method: renewed.payment.method },
+    });
+    return renewed;
+  }
+
   const created = await createPaymentForOrder(exec, order, {
     ...(input.method ? { method: input.method } : {}),
     ...(input.vaBank ? { vaBank: input.vaBank } : {}),

@@ -39,6 +39,7 @@ export function toPaymentPresentationDto(
       type: 'qris',
       qrPayload: stringValue(data.qrPayload) ?? stringValue(data.qrString),
       qrImageUrl: secureHttpUrl(data.qrImageUrl),
+      qrExpiresAt: stringValue(data.qrExpiresAt),
       isSimulation,
     };
   }

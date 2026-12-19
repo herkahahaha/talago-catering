@@ -48,8 +48,13 @@ const envSchema = z.object({
   SESSION_SECRET: z.string().min(16).default('dev-session-secret-change-me-please-32b'),
   CAPTCHA_SECRET: z.string().min(16).default('dev-captcha-secret-change-me-32b'),
   CAPTCHA_PROVIDER: z.enum(['challenge', 'turnstile']).default('challenge'),
-  PAYMENT_GATEWAY: z.enum(['mock', 'midtrans', 'xendit', 'doku']).default('mock'),
+  PAYMENT_GATEWAY: z.enum(['mock', 'midtrans', 'xendit', 'doku', 'piti']).default('mock'),
   PAYMENT_WEBHOOK_SECRET: z.string().min(8).default('dev-webhook-secret'),
+  // Piti values remain optional unless PAYMENT_GATEWAY=piti.
+  PITI_API_BASE_URL: z.string().url().default('https://pay.piti.id'),
+  PITI_API_KEY: z.string().optional(),
+  PITI_WEBHOOK_SECRET: z.string().optional(),
+  PITI_VA_BANKS: z.string().default('bri,mandiri,bsi'),
   // DOKU values remain optional while mock/other gateways are selected.
   DOKU_API_BASE_URL: z.string().url().default('https://api-sandbox.doku.com'),
   DOKU_TOKEN_URL: z.string().url().optional(),

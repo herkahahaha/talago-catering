@@ -1,5 +1,13 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
-import type { OrderAvailableActionsDto, OrderDto, PaymentMethod } from '@catering/contracts';
+import { QRIS_MAX_AMOUNT, type OrderAvailableActionsDto, type OrderDto, type PaymentMethod } from '@catering/contracts';
+import { FALLBACK_VA_BANKS, loadPaymentOptions } from '../lib/payment-options';
+
+const VA_BANK_OPTIONS = [
+  { value: 'bca', label: 'BCA' },
+  { value: 'bri', label: 'BRI' },
+  { value: 'mandiri', label: 'Mandiri' },
+  { value: 'bsi', label: 'BSI' },
+] as const;
 import { apiFetch, ClientError } from '../lib/client';
 import { countdown } from '../lib/format';
 
@@ -15,6 +23,7 @@ interface Props {
   availableActions: OrderAvailableActionsDto;
   orderNo: string;
   paymentMethod: PaymentMethod | null;
+  total: number;
 }
 
 export default function OrderStatusActions(props: Props) {
@@ -22,9 +31,17 @@ export default function OrderStatusActions(props: Props) {
   const [error, setError] = createSignal<string | null>(null);
   const [holdRemaining, setHoldRemaining] = createSignal(countdown(props.holdExpiresAt));
   const [paymentRemaining, setPaymentRemaining] = createSignal(countdown(props.paymentExpiresAt));
-  const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bca');
+  const [vaBank, setVaBank] = createSignal<'bca' | 'bri' | 'mandiri' | 'bsi'>('bri');
+  const [vaBanks, setVaBanks] = createSignal<string[]>(FALLBACK_VA_BANKS);
 
   onMount(() => {
+    void loadPaymentOptions().then((options) => {
+      if (!options || options.vaBanks.length === 0) return;
+      setVaBanks(options.vaBanks);
+      if (!options.vaBanks.includes(vaBank())) {
+        setVaBank(options.vaBanks[0] as 'bca' | 'bri' | 'mandiri' | 'bsi');
+      }
+    });
     const timer = window.setInterval(() => {
       setHoldRemaining(countdown(props.holdExpiresAt));
       setPaymentRemaining(countdown(props.paymentExpiresAt));
@@ -59,6 +76,11 @@ export default function OrderStatusActions(props: Props) {
   const canRegenerate = () => props.availableActions.canRegeneratePayment;
   const canCancel = () => props.availableActions.canCancelOrder;
 
+  // Di atas batas QRIS, tagihan hanya bisa memakai VA (ADR 0010 §5.3).
+  const forceVa = () => props.total > QRIS_MAX_AMOUNT;
+  const retryMethod = () => (forceVa() ? 'va' : props.paymentMethod);
+  const needsVaBank = () => props.paymentMethod === 'va' || forceVa();
+
   async function simulatePayment() {
     if (!props.gatewayRef) return;
     setBusy('pay');
@@ -80,8 +102,8 @@ export default function OrderStatusActions(props: Props) {
       await apiFetch(`/orders/${props.orderId}/payment-retry?token=${encodeURIComponent(props.token)}`, {
         method: 'POST',
         body: JSON.stringify({
-          ...(props.paymentMethod ? { method: props.paymentMethod } : {}),
-          ...(props.paymentMethod === 'va' ? { vaBank: vaBank() } : {}),
+          ...(retryMethod() ? { method: retryMethod() } : {}),
+          ...(needsVaBank() ? { vaBank: vaBank() } : {}),
         }),
       });
       window.location.reload();
@@ -137,14 +159,16 @@ export default function OrderStatusActions(props: Props) {
         </button>
       </Show>
 
-      <Show when={canRegenerate() && props.paymentMethod === 'va'}>
+      <Show when={canRegenerate() && needsVaBank()}>
         <label style="display: grid; gap: 0.35rem">
-          <span class="tiny">Bank Virtual Account</span>
+          <span class="tiny">
+            Bank Virtual Account
+            {forceVa() ? ' — tagihan di atas batas QRIS' : ''}
+          </span>
           <select class="select" value={vaBank()} onChange={(event) => setVaBank(event.currentTarget.value as 'bca' | 'bri' | 'mandiri' | 'bsi')}>
-            <option value="bca">BCA</option>
-            <option value="bri">BRI</option>
-            <option value="mandiri">Mandiri</option>
-            <option value="bsi">BSI</option>
+            {VA_BANK_OPTIONS.filter((option) => vaBanks().includes(option.value)).map((option) => (
+              <option value={option.value}>{option.label}</option>
+            ))}
           </select>
         </label>
       </Show>

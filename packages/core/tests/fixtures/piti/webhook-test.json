@@ -1,0 +1,10 @@
+{
+  "id": "evt_piti_webhook_test_001",
+  "type": "webhook.test",
+  "mode": "test",
+  "created_at": "2026-12-17T19:27:07Z",
+  "data": {
+    "object": "event",
+    "message": "Webhook test"
+  }
+}

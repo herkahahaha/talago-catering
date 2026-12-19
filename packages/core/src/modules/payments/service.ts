@@ -1,16 +1,26 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
-import type { PaymentDto, PaymentInstructionsDto, PaymentMethod, VirtualAccountBank } from '@catering/contracts';
+import { QRIS_MAX_AMOUNT } from '@catering/contracts';
+import type {
+  PaymentDto,
+  PaymentInstructionsDto,
+  PaymentMethod,
+  PaymentOptionsDto,
+  VirtualAccountBank,
+} from '@catering/contracts';
 import { paymentChargeOutbox, payments, webhookEvents } from './schema';
 import type { Executor } from '../../db/client';
 import { AppError, randomToken } from '../../lib/ids';
 import { getEnv } from '../../env';
 import type { PaymentGateway, PaymentInquiryInput, PaymentInquiryResult } from './gateways/types';
 import { MockPaymentGateway } from './gateways/mock';
+import { canRenewPendingQris } from './policy/renew';
 import { XenditPaymentGateway } from './gateways/xendit';
 import { MidtransPaymentGateway } from './gateways/midtrans';
 import { DokuPaymentGateway } from './gateways/doku';
+import { PitiPaymentGateway, parsePitiConfig } from './gateways/piti';
 import { assertPaymentMethodAllowed } from './policy';
+import { assertMethodAmountAllowed, fallbackMethodForAmount } from './policy/amount';
 import { toPaymentPresentationDto } from './presentation';
 import { recordAudit } from '../audit/index';
 /** Bentuk minimal order yang dibutuhkan modul payment (tanpa impor modul order). */
@@ -54,6 +64,7 @@ export function getPaymentGateway(): PaymentGateway {
     xendit: () => new XenditPaymentGateway(),
     midtrans: () => new MidtransPaymentGateway(),
     doku: () => new DokuPaymentGateway(),
+    piti: () => new PitiPaymentGateway({ config: parsePitiConfig(getEnv()) }),
   };
 
   gateway = providers[configured]();
@@ -62,6 +73,92 @@ export function getPaymentGateway(): PaymentGateway {
 
 export function resetPaymentGateway(): void {
   gateway = null;
+}
+
+const DEFAULT_PUBLIC_VA_BANKS = 'bca,bri,mandiri,bsi';
+
+/**
+ * Opsi pembayaran untuk storefront. Daftar bank diambil dari konfigurasi gateway
+ * yang sama dengan validasi service, sehingga pilihan di UI tidak pernah
+ * melampaui yang akan diterima server.
+ */
+export function getPaymentOptions(): PaymentOptionsDto {
+  const gateway = getPaymentGateway();
+  const env = getEnv();
+  const rawBanks =
+    gateway.name === 'doku'
+      ? env.DOKU_VA_BANKS
+      : gateway.name === 'piti'
+        ? env.PITI_VA_BANKS
+        : DEFAULT_PUBLIC_VA_BANKS;
+  const vaBanks = rawBanks
+    .split(',')
+    .map((bank) => bank.trim().toLowerCase())
+    .filter((bank) => bank.length > 0);
+  return {
+    provider: gateway.name,
+    methods: [...gateway.capabilities.methods],
+    vaBanks: gateway.capabilities.methods.includes('va') ? vaBanks : [],
+    qrisMaxAmount: QRIS_MAX_AMOUNT,
+  };
+}
+
+/** Apakah tagihan aktif ini boleh diperbarui QR-nya alih-alih membuat tagihan baru. */
+export function canRenewActiveAttempt(
+  attempt: PaymentRow,
+  request: { method?: PaymentMethod; hasVaBank: boolean },
+  nowMs = Date.now(),
+): boolean {
+  const gateway = getPaymentGateway();
+  return canRenewPendingQris(
+    attempt,
+    { supportsRenew: typeof gateway.renewCharge === 'function' },
+    request,
+    nowMs,
+  );
+}
+
+/**
+ * Memperbarui QR pada payment QRIS yang sama lewat `renewCharge`. Provider
+ * dipanggil di luar transaksi DB (ADR 0009). Hasilnya ditulis dengan kondisi
+ * bahwa payment masih pending dan belum berubah.
+ */
+export async function renewPendingQrisPayment(
+  exec: Executor,
+  paymentId: string,
+): Promise<{ payment: PaymentRow; instructions: PaymentInstructionsDto }> {
+  const gateway = getPaymentGateway();
+  const payment = await getPaymentById(exec, paymentId);
+  if (!payment) throw new AppError('NOT_FOUND', 'Payment tidak ditemukan.');
+  if (!gateway.renewCharge || !canRenewActiveAttempt(payment, { hasVaBank: false }, Date.now())) {
+    throw new AppError('INVALID_STATE', 'Tagihan ini tidak dapat diperbarui QR-nya.');
+  }
+
+  const renewed = await gateway.renewCharge({
+    gatewayRef: payment.gatewayRef,
+    reference: payment.reference ?? payment.chargeIdempotencyKey ?? payment.gatewayRef,
+    amount: payment.amount,
+  });
+
+  const [row] = await exec
+    .update(payments)
+    .set({
+      instructions: renewed.instructions,
+      payload: renewed.payload,
+      expiresAt: renewed.expiresAt,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(payments.id, paymentId),
+        eq(payments.status, 'pending'),
+        eq(payments.chargeState, 'created'),
+        eq(payments.gatewayRef, payment.gatewayRef),
+      ),
+    )
+    .returning();
+  if (!row) throw new AppError('INVALID_STATE', 'Payment berubah saat proses perbarui QR.');
+  return { payment: row, instructions: toInstructionsDto(row) };
 }
 
 export function toPaymentDto(row: PaymentRow): PaymentDto {
@@ -124,23 +221,33 @@ export async function inquirePaymentCharge(
   const payment = await getPaymentById(exec, paymentId);
   if (!payment) throw new AppError('NOT_FOUND', 'Payment tidak ditemukan.');
   if (payment.method !== 'qris' && payment.method !== 'va') {
-    throw new AppError('INVALID_STATE', 'Inquiry otomatis hanya tersedia untuk QRIS dan VA DOKU.');
+    throw new AppError('INVALID_STATE', 'Inquiry otomatis hanya tersedia untuk metode QRIS dan VA.');
   }
   if (payment.status !== 'pending' || payment.chargeState === 'failed') {
     throw new AppError('INVALID_STATE', 'Hanya payment pending yang dapat direkonsiliasi.');
   }
 
   const [outbox] = await exec
-    .select({ status: paymentChargeOutbox.status, channel: paymentChargeOutbox.channel, orderNo: paymentChargeOutbox.orderNo })
+    .select({
+      status: paymentChargeOutbox.status,
+      channel: paymentChargeOutbox.channel,
+      orderNo: paymentChargeOutbox.orderNo,
+    })
     .from(paymentChargeOutbox)
     .where(eq(paymentChargeOutbox.paymentId, paymentId))
     .limit(1);
   if (payment.chargeState === 'pending' && outbox?.status !== 'unknown') {
-    throw new AppError('INVALID_STATE', 'Charge masih diproses atau belum ditandai memiliki outcome tidak diketahui.');
+    throw new AppError(
+      'INVALID_STATE',
+      'Charge masih diproses atau belum ditandai memiliki outcome tidak diketahui.',
+    );
   }
   if (payment.method === 'va') {
     if (payment.chargeState !== 'created') {
-      throw new AppError('INVALID_STATE', 'Check Status VA hanya untuk tagihan yang sudah memiliki nomor VA.');
+      throw new AppError(
+        'INVALID_STATE',
+        'Check Status VA hanya untuk tagihan yang sudah memiliki nomor VA.',
+      );
     }
     if (!outbox?.channel || !outbox.orderNo) {
       throw new AppError('INVALID_STATE', 'Channel VA dan nomor pesanan tidak tersedia untuk inquiry.');
@@ -151,14 +258,14 @@ export async function inquirePaymentCharge(
   const partnerReferenceNo =
     typeof payloadPartnerReference === 'string'
       ? payloadPartnerReference
-      : payment.chargeIdempotencyKey ?? payment.gatewayRef;
+      : (payment.chargeIdempotencyKey ?? payment.gatewayRef);
   if (!partnerReferenceNo) {
     throw new AppError('INVALID_STATE', 'Referensi partner tidak tersedia untuk inquiry.');
   }
 
   const gatewayRef = payment.chargeState === 'created' ? payment.gatewayRef : partnerReferenceNo;
   const paymentGateway = getPaymentGateway();
-  if (paymentGateway.name !== 'doku' || !paymentGateway.inquireCharge) {
+  if (!paymentGateway.inquireCharge || !paymentGateway.capabilities.supportsInquiry) {
     throw new AppError('INVALID_STATE', 'Gateway aktif tidak menyediakan inquiry.');
   }
 
@@ -188,14 +295,16 @@ export async function listPendingDokuVaPayments(
     .select({ paymentId: payments.id })
     .from(payments)
     .innerJoin(paymentChargeOutbox, eq(paymentChargeOutbox.paymentId, payments.id))
-    .where(and(
-      eq(payments.method, 'va'),
-      eq(payments.status, 'pending'),
-      eq(payments.chargeState, 'created'),
-      eq(paymentChargeOutbox.status, 'dispatched'),
-      gte(payments.createdAt, new Date(now - (options.maxAgeMs ?? 30 * 60_000))),
-      lt(payments.createdAt, new Date(now - (options.olderThanMs ?? 60_000))),
-    ))
+    .where(
+      and(
+        eq(payments.method, 'va'),
+        eq(payments.status, 'pending'),
+        eq(payments.chargeState, 'created'),
+        eq(paymentChargeOutbox.status, 'dispatched'),
+        gte(payments.createdAt, new Date(now - (options.maxAgeMs ?? 30 * 60_000))),
+        lt(payments.createdAt, new Date(now - (options.olderThanMs ?? 60_000))),
+      ),
+    )
     .orderBy(payments.createdAt)
     .limit(options.limit ?? 20);
   return rows.map((row) => row.paymentId);
@@ -211,14 +320,16 @@ export async function listPendingDokuQrisPayments(
     .select({ paymentId: payments.id })
     .from(payments)
     .innerJoin(paymentChargeOutbox, eq(paymentChargeOutbox.paymentId, payments.id))
-    .where(and(
-      eq(payments.method, 'qris'),
-      eq(payments.status, 'pending'),
-      eq(payments.chargeState, 'created'),
-      eq(paymentChargeOutbox.status, 'dispatched'),
-      gte(payments.createdAt, new Date(now - (options.maxAgeMs ?? 30 * 60_000))),
-      lt(payments.createdAt, new Date(now - (options.olderThanMs ?? 60_000))),
-    ))
+    .where(
+      and(
+        eq(payments.method, 'qris'),
+        eq(payments.status, 'pending'),
+        eq(payments.chargeState, 'created'),
+        eq(paymentChargeOutbox.status, 'dispatched'),
+        gte(payments.createdAt, new Date(now - (options.maxAgeMs ?? 30 * 60_000))),
+        lt(payments.createdAt, new Date(now - (options.olderThanMs ?? 60_000))),
+      ),
+    )
     .orderBy(payments.createdAt)
     .limit(options.limit ?? 20);
   return rows.map((row) => row.paymentId);
@@ -256,10 +367,12 @@ export async function markPaymentChargeReconciled(
     await tx
       .update(paymentChargeOutbox)
       .set({ status: 'dispatched', lockedAt: null, lastError: null, updatedAt: new Date() })
-      .where(and(
-        eq(paymentChargeOutbox.paymentId, paymentId),
-        inArray(paymentChargeOutbox.status, ['unknown', 'dispatching']),
-      ));
+      .where(
+        and(
+          eq(paymentChargeOutbox.paymentId, paymentId),
+          inArray(paymentChargeOutbox.status, ['unknown', 'dispatching']),
+        ),
+      );
     return updated;
   });
 }
@@ -288,11 +401,9 @@ async function closePendingAttempt(
     .where(eq(paymentChargeOutbox.paymentId, attempt.id))
     .limit(1);
   if (existingOutbox?.status === 'unknown') {
-    throw new AppError(
-      'INVALID_STATE',
-      'Hasil pembuatan tagihan belum diketahui dan belum boleh ditutup.',
-      { hint: 'Rekonsiliasi status provider terlebih dahulu sebelum mengganti metode atau membuat tagihan baru.' },
-    );
+    throw new AppError('INVALID_STATE', 'Hasil pembuatan tagihan belum diketahui dan belum boleh ditutup.', {
+      hint: 'Rekonsiliasi status provider terlebih dahulu sebelum mengganti metode atau membuat tagihan baru.',
+    });
   }
 
   // Charge yang belum dikonfirmasi provider tidak punya reference nyata untuk
@@ -410,9 +521,7 @@ async function performCharge(
   } catch (error) {
     const message = safeChargeErrorMessage(error);
     const outcomeUnknown =
-      paymentGateway.name === 'doku' &&
-      error instanceof AppError &&
-      error.details?.outcomeUnknown === true;
+      paymentGateway.name === 'doku' && error instanceof AppError && error.details?.outcomeUnknown === true;
 
     if (outcomeUnknown) {
       await exec.transaction(async (tx) => {
@@ -442,7 +551,8 @@ async function performCharge(
       return {
         outcome: 'in_progress',
         payment: current ?? payment,
-        errorMessage: 'DOKU belum mengonfirmasi hasil pembuatan tagihan. Jangan ulangi charge; lakukan inquiry atau rekonsiliasi manual.',
+        errorMessage:
+          'DOKU belum mengonfirmasi hasil pembuatan tagihan. Jangan ulangi charge; lakukan inquiry atau rekonsiliasi manual.',
       };
     }
 
@@ -565,7 +675,8 @@ export async function dispatchPaymentCharge(
       return {
         outcome: 'in_progress',
         payment,
-        errorMessage: 'Hasil charge provider belum diketahui. Lakukan inquiry/reconciliation; charge tidak akan dikirim ulang otomatis.',
+        errorMessage:
+          'Hasil charge provider belum diketahui. Lakukan inquiry/reconciliation; charge tidak akan dikirim ulang otomatis.',
       };
     }
 
@@ -675,12 +786,16 @@ export async function resumePendingCharges(
 
   if (rows.length === 0) return { scanned: 0, dispatched: 0, failed: 0, inProgress: 0 };
 
-  const results = await mapWithConcurrency(rows, async (row) => {
-    const result = await dispatchPaymentCharge(exec, row.paymentId, { waitMs: 0 });
-    if (result.outcome === 'dispatched') return 'dispatched' as const;
-    if (result.outcome === 'failed') return 'failed' as const;
-    return 'inProgress' as const;
-  }, MAX_CONCURRENT_DISPATCH);
+  const results = await mapWithConcurrency(
+    rows,
+    async (row) => {
+      const result = await dispatchPaymentCharge(exec, row.paymentId, { waitMs: 0 });
+      if (result.outcome === 'dispatched') return 'dispatched' as const;
+      if (result.outcome === 'failed') return 'failed' as const;
+      return 'inProgress' as const;
+    },
+    MAX_CONCURRENT_DISPATCH,
+  );
 
   const summary: ChargeRecoverySummary = { scanned: 0, dispatched: 0, failed: 0, inProgress: 0 };
   for (const result of results) {
@@ -708,7 +823,10 @@ export async function createPaymentForOrder(
   options: { method?: PaymentMethod; vaBank?: VirtualAccountBank; customerName?: string | null } = {},
 ): Promise<{ payment: PaymentRow; instructions: PaymentInstructionsDto }> {
   const paymentGateway = getPaymentGateway();
-  if (options.method) assertPaymentMethodAllowed(paymentGateway, options.method);
+  if (options.method) {
+    assertPaymentMethodAllowed(paymentGateway, options.method);
+    assertMethodAmountAllowed(options.method, order.total);
+  }
   if (options.vaBank && (options.method ?? 'va') !== 'va') {
     throw new AppError('VALIDATION_ERROR', 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.');
   }
@@ -742,8 +860,11 @@ export async function createPaymentForOrder(
     const latest = attempts[0] ?? null;
     const defaultMethod = paymentGateway.capabilities.methods.includes('qris')
       ? 'qris'
-      : paymentGateway.capabilities.methods[0] ?? 'qris';
-    const method = options.method ?? active?.method ?? latest?.method ?? defaultMethod;
+      : (paymentGateway.capabilities.methods[0] ?? 'qris');
+    const preferredMethod = options.method ?? active?.method ?? latest?.method ?? defaultMethod;
+    const method = options.method
+      ? preferredMethod
+      : fallbackMethodForAmount(preferredMethod, paymentGateway, order.total);
     assertPaymentMethodAllowed(paymentGateway, method);
     if (options.vaBank && method !== 'va') {
       throw new AppError('VALIDATION_ERROR', 'Bank VA hanya dapat dipilih untuk metode pembayaran VA.');
@@ -767,10 +888,14 @@ export async function createPaymentForOrder(
       });
     }
 
-    if (paymentGateway.name === 'doku' && method === 'va') {
-      const allowedBanks = getEnv().DOKU_VA_BANKS.split(',').map((bank) => bank.trim().toLowerCase());
-      if (!options.vaBank) throw new AppError('VALIDATION_ERROR', 'Pilih bank untuk pembayaran Virtual Account.');
-      if (!allowedBanks.includes(options.vaBank)) throw new AppError('VALIDATION_ERROR', 'Bank VA tidak tersedia pada konfigurasi merchant.');
+    if ((paymentGateway.name === 'doku' || paymentGateway.name === 'piti') && method === 'va') {
+      const env = getEnv();
+      const configuredBanks = paymentGateway.name === 'doku' ? env.DOKU_VA_BANKS : env.PITI_VA_BANKS;
+      const allowedBanks = configuredBanks.split(',').map((bank) => bank.trim().toLowerCase());
+      if (!options.vaBank)
+        throw new AppError('VALIDATION_ERROR', 'Pilih bank untuk pembayaran Virtual Account.');
+      if (!allowedBanks.includes(options.vaBank))
+        throw new AppError('VALIDATION_ERROR', 'Bank VA tidak tersedia pada konfigurasi merchant.');
     }
 
     const expiresAt = order.holdExpiresAt ?? new Date(now + 10 * 60_000);
@@ -961,9 +1086,7 @@ export async function markPaymentStatus(
 const WEBHOOK_LEASE_MS = 60_000;
 
 export type WebhookClaim =
-  | { state: 'claimed'; eventId: string; leaseToken: string }
-  | { state: 'processed' }
-  | { state: 'in_flight' };
+  { state: 'claimed'; eventId: string; leaseToken: string } | { state: 'processed' } | { state: 'in_flight' };
 
 /**
  * Klaim event webhook secara atomik dengan lease.

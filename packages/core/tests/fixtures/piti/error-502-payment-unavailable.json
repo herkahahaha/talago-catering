@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "payment_unavailable",
+    "message": "Payment service temporarily unavailable"
+  }
+}

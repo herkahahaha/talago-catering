@@ -16,6 +16,7 @@ import {
   AppError,
   assertRateLimit,
   cancelOrder,
+  getPaymentOptions,
   countActiveHolds,
   createCaptchaChallenge,
   createGuestOrder,
@@ -63,6 +64,10 @@ export function publicRoutes(): Hono<AppEnv> {
     });
     setGuestCookie(c, result.token);
     return ok(c, result.session, 201);
+  });
+
+  routes.get('/payment-options', (c) => {
+    return ok(c, getPaymentOptions());
   });
 
   routes.get('/service-area', async (c) => {
@@ -263,7 +268,12 @@ export function publicRoutes(): Hono<AppEnv> {
   routes.post('/webhooks/payment', async (c) => {
     const rawBody = await c.req.text();
     const gateway = getPaymentGateway();
-    const signature = c.req.header('x-signature') ?? c.req.header('x-payment-signature') ?? null;
+    // Piti mengirim LayerbeatPay-Signature (t=…,v1=…); header lain tetap didukung.
+    const signature =
+      c.req.header('x-signature') ??
+      c.req.header('x-payment-signature') ??
+      c.req.header('LayerbeatPay-Signature') ??
+      null;
     const result = await handlePaymentWebhook(c.get('db'), {
       rawBody,
       signature,

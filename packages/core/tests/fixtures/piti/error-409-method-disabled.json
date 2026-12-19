@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "method_disabled",
+    "message": "Payment method is disabled for this merchant"
+  }
+}

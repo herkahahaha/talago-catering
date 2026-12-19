@@ -1,0 +1,17 @@
+{
+  "id": "evt_piti_qris_paid_001",
+  "type": "payment.paid",
+  "mode": "test",
+  "created_at": "2026-12-17T19:33:53Z",
+  "data": {
+    "object": "payment",
+    "id": "pay_nnKgtK5d8q1DzjjNPCa8JuJg",
+    "method": "qris",
+    "status": "paid",
+    "amount": 1400000,
+    "total": 1400000,
+    "paid_at": "2026-12-17T19:33:52Z",
+    "paid_late": false,
+    "review_reason": null
+  }
+}

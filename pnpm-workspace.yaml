@@ -2,11 +2,21 @@ packages:
   - apps/*
   - packages/*
 
-onlyBuiltDependencies:
-  - esbuild
-  - sharp
-  - workerd
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
 
 catalog:
   typescript: ^5.9.3
   zod: ^4.6.7
+
+overrides:
+  "@emnapi/runtime": "1.11.3"
+  "@astrojs/astro2tsx": "0.1.5"
+
+permissions:
+  "@tanstack/solid-router":
+    skills: true
+  "@tanstack/solid-start":
+    skills: true
