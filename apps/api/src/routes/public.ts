@@ -224,6 +224,12 @@ export function publicRoutes(): Hono<AppEnv> {
     const body = await c.req.json().catch(() => ({}));
     const input = paymentRetrySchema.parse(body ?? {});
     const session = await currentGuest(c, db);
+    // Regenerate tagihan wajib membuktikan kepemilikan order: token status
+    // (pembawa tautan) atau sesi tamu pemilik. Tanpa keduanya, siapa pun yang
+    // mengetahui UUID order dapat membuat/menutup tagihan orang lain.
+    if (!token && !session) {
+      throw new AppError('UNAUTHORIZED', 'Token status atau sesi pelanggan diperlukan untuk membuat tagihan baru.');
+    }
 
     const created = await retryOrderPayment(db, {
       orderId: id,
