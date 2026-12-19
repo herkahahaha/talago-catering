@@ -14,3 +14,9 @@ catalog:
 overrides:
   "@emnapi/runtime": "1.11.3"
   "@astrojs/astro2tsx": "0.1.5"
+
+permissions:
+  "@tanstack/solid-router":
+    skills: true
+  "@tanstack/solid-start":
+    skills: true

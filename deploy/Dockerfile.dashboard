@@ -3,8 +3,8 @@
 # VITE_API_URL di-inline saat build — satu build per environment.
 # Build: docker build -f deploy/Dockerfile.dashboard --build-arg VITE_API_URL=https://api.example.id -t catering/dashboard:latest .
 
-FROM node:24-alpine AS base
-RUN npm install -g pnpm@10.34.9 --no-fund --no-audit
+FROM node:24.24.0-alpine AS base
+RUN npm install -g pnpm@12.30.1 --no-fund --no-audit
 WORKDIR /repo
 ENV CI=1
 
